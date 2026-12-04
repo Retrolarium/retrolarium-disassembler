@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
 import json
-from pathlib import Path
 import re
 import struct
+from dataclasses import dataclass, replace
+from itertools import pairwise
+from pathlib import Path
 
-from retrolarium_disassembler.facts import InstructionFact
 from retrolarium_core.ines import (
     InesImage,
     canonical_prg_start,
@@ -16,6 +16,7 @@ from retrolarium_core.ines import (
     prg_analysis_targets,
 )
 
+from retrolarium_disassembler.facts import InstructionFact
 
 MIN_CANDIDATE_ENTRIES = 3
 MIN_ACCEPTED_ENTRIES = 4
@@ -113,14 +114,80 @@ def accepted_code_entry_tables(candidates: tuple[PointerCandidate, ...]) -> tupl
     )
 
 
+def _trampoline_dispatch_references(image: InesImage, facts: dict[int, InstructionFact]) -> dict[int, str]:
+    """Prove adjacent indexed bytes feed a JSR-to-JMP RAM-vector trampoline.
+
+    Require the complete contiguous LDA/STA/LDA/STA/JSR idiom, equal index
+    registers, and stores to the exact indirect vector bytes. This deliberately
+    does not infer a split-array layout or follow arbitrary subroutine bodies.
+    """
+    ordered = [facts[offset] for offset in sorted(facts)]
+    references: dict[int, str] = {}
+    for index in range(4, len(ordered)):
+        call = ordered[index]
+        if call.mnemonic.upper() != "JSR" or len(call.raw) != 3 or call.raw[0] != 0x20:
+            continue
+        try:
+            target = cpu_to_prg_offset(image, int.from_bytes(call.raw[1:], "little"))
+        except ValueError:
+            continue
+        jump = facts.get(target)
+        if jump is None or jump.mnemonic.upper() != "JMP" or len(jump.raw) != 3 or jump.raw[0] != 0x6C:
+            continue
+        vector = int.from_bytes(jump.raw[1:], "little")
+        # Writes into ROM or I/O do not establish this data flow. The supported
+        # vector is in the NES's directly addressed 2 KiB internal RAM.
+        if vector >= 0x800:
+            continue
+        # NMOS 6502 JMP (xxFF) fetches its high byte from xx00, not the next page.
+        high_vector = (vector & 0xFF00) | ((vector + 1) & 0xFF)
+        window = ordered[index - 4 : index + 1]
+        if any(left.physical_offset + left.length != right.physical_offset for left, right in pairwise(window)):
+            continue
+        low_load, low_store, high_load, high_store = window[:4]
+        loads = (low_load, high_load)
+        if any(
+            item.mnemonic.upper() != "LDA" or len(item.raw) != 3 or item.raw[0] not in {0xB9, 0xBD} for item in loads
+        ):
+            continue
+        if low_load.raw[0] != high_load.raw[0]:
+            continue
+        stores = (low_store, high_store)
+        if any(
+            item.mnemonic.upper() != "STA"
+            or not (len(item.raw) == 2 and item.raw[0] == 0x85 or len(item.raw) == 3 and item.raw[0] == 0x8D)
+            for item in stores
+        ):
+            continue
+        if (
+            int.from_bytes(low_store.raw[1:], "little") != vector
+            or int.from_bytes(high_store.raw[1:], "little") != high_vector
+        ):
+            continue
+        low_address = int.from_bytes(low_load.raw[1:], "little")
+        high_address = int.from_bytes(high_load.raw[1:], "little")
+        if high_address != low_address + 1:
+            continue
+        try:
+            low_offset = cpu_to_prg_offset(image, low_address)
+            high_offset = cpu_to_prg_offset(image, high_address)
+        except ValueError:
+            continue
+        if high_offset == low_offset + 1:
+            references[low_offset] = "jsr_jmp_indirect"
+            references[high_offset] = "jsr_jmp_indirect"
+    return references
+
+
 def _dispatch_references(image: InesImage, facts: dict[int, InstructionFact]) -> dict[int, str]:
     """Map indexed-load table offsets to the dispatch idiom that consumes them.
 
     ``rts`` means the loaded byte is pushed and consumed by RTS (target - 1);
     ``jmp_indirect`` means the byte feeds a later ``JMP (abs)``.
+    ``jsr_jmp_indirect`` additionally proves the RAM stores and JSR trampoline.
     """
     ordered = [facts[offset] for offset in sorted(facts)]
-    references: dict[int, str] = {}
+    references = _trampoline_dispatch_references(image, facts)
     for index, fact in enumerate(ordered):
         if fact.mnemonic.upper() not in {"LDA", "LDX", "LDY"}:
             continue
@@ -230,7 +297,7 @@ def _evaluate_u16le(
     if rts:
         evidence.append("stored_values_are_target_minus_one")
 
-    if all(left < right for left, right in zip(targets, targets[1:])):
+    if all(left < right for left, right in pairwise(targets)):
         evidence.append("targets_strictly_increasing")
         score += 20
     elif dispatch is not None:
@@ -397,7 +464,7 @@ def _split_lo_hi_candidates(image: InesImage, facts: dict[int, InstructionFact])
                 score += 15
             if rts:
                 evidence.append("stored_values_are_target_minus_one")
-            if all(left < right for left, right in zip(targets, targets[1:])):
+            if all(left < right for left, right in pairwise(targets)):
                 evidence.append("targets_strictly_increasing")
                 score += 20
             elif dispatch is not None:
@@ -478,13 +545,13 @@ def _interleaved_u16le_candidates(image: InesImage, facts: dict[int, Instruction
             for count in range(len(entries), 5, -1):
                 window = tuple(entries[:count])
                 targets = tuple(entry.target for entry in window)
-                if all(left < right for left, right in zip(targets, targets[1:])):
+                if all(left < right for left, right in pairwise(targets)):
                     continue
                 even_lane = targets[0::2]
                 odd_lane = targets[1::2]
-                if not all(left < right for left, right in zip(even_lane, even_lane[1:])):
+                if not all(left < right for left, right in pairwise(even_lane)):
                     continue
-                if not all(left < right for left, right in zip(odd_lane, odd_lane[1:])):
+                if not all(left < right for left, right in pairwise(odd_lane)):
                     continue
                 even_span = max(even_lane) - min(even_lane)
                 odd_span = max(odd_lane) - min(odd_lane)
@@ -643,9 +710,18 @@ def _interrupt_vectors(image: InesImage) -> PointerCandidate:
 def _resolve_overlaps(
     candidates: list[PointerCandidate],
 ) -> list[PointerCandidate]:
+    # A proven control-flow consumer is stronger than a high-scoring data
+    # shape. Otherwise an incidental monotonic suffix can hide real dispatch
+    # entries and prevent their handlers from ever being analyzed.
+    dispatch_ids = {candidate.candidate_id for candidate in accepted_code_entry_tables(tuple(candidates))}
     accepted = sorted(
         (candidate for candidate in candidates if candidate.status == "accepted"),
-        key=lambda candidate: (-candidate.score, -len(candidate.entries), candidate.physical_start),
+        key=lambda candidate: (
+            candidate.candidate_id not in dispatch_ids,
+            -candidate.score,
+            -len(candidate.entries),
+            candidate.physical_start,
+        ),
     )
     retained: set[str] = set()
     occupied: set[int] = set()

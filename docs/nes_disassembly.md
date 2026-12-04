@@ -55,6 +55,22 @@ Ghidra facts are the backend's claims; the ROM remains the source of byte truth.
 correctly. A consumer should therefore show evidence and diagnostics separately
 from the build status.
 
+## Dispatch-backed code discovery
+
+Accepted dispatch tables can seed a second analysis pass for their undecoded
+handlers. In addition to inline indirect jumps and supported RTS tables, the NES
+pass recognizes a bounded `LDA/STA/LDA/STA/JSR` sequence whose callee is a
+single indirect `JMP`. Both indexed reads must use the same register, address
+adjacent little-endian bytes and store into the exact internal-RAM jump vector.
+The high-vector byte follows the NMOS 6502 page-wrap rule. Arbitrary helper
+bodies and nonadjacent array layouts are not inferred by this pattern.
+
+A dispatch-backed candidate takes precedence over an overlapping structural
+table guess. Otherwise a monotonic suffix can hide the complete consumed table
+and prevent handler discovery. Remaining raw bytes, including apparently dormant
+code without confirmed references, stay explicit data/unknowns; exact rebuild
+alone does not prove complete code recognition.
+
 ## Operations
 
 The `operations` section holds fixed IDs, not arbitrary commands from a game
