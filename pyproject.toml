@@ -13,7 +13,7 @@ classifiers = [
   "License :: OSI Approved :: GNU General Public License v3 or later (GPLv3+)",
 ]
 dependencies = [
-  "retrolarium-core @ git+https://github.com/Retrolarium/retrolarium-core@0a5402205cb2485e9fc861b970131efd7ccb38c9",
+  "retrolarium-core @ git+https://github.com/Retrolarium/retrolarium-core@1d4ad2cbad6acda1c55b0fccc0b8972b7c3951b1",
 ]
 
 [project.optional-dependencies]
