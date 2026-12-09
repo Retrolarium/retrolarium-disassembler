@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "retrolarium-disassembler"
-version = "0.5.0"
+version = "0.5.1"
 description = "Exact-rebuild disassembler for NES, Mega Drive and SNES images"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -13,7 +13,7 @@ classifiers = [
   "License :: OSI Approved :: GNU General Public License v3 or later (GPLv3+)",
 ]
 dependencies = [
-  "retrolarium-core @ git+https://github.com/Retrolarium/retrolarium-core@1d4ad2cbad6acda1c55b0fccc0b8972b7c3951b1",
+  "retrolarium-core @ git+https://github.com/Retrolarium/retrolarium-core@56d1c1862aad7f4fb275f466c76d97b735be84ee",
 ]
 
 [project.optional-dependencies]

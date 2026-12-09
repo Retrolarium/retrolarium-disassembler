@@ -7,7 +7,7 @@ package builds on retrolarium_core only; `rldisasm preset`, which turns a
 recognized game into a Studio project, additionally needs Retrolarium Kit.
 """
 
-__version__ = "0.5.0"
+__version__ = "0.5.1"
 
 
 def _find_core() -> None:

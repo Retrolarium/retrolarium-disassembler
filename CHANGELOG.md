@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.5.1 — 2026-12-09
 
 - Align the immutable Core dependency with the coordinated Kit and Studio pin,
   including host detection for 32-bit Windows tool payloads.
