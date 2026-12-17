@@ -97,6 +97,31 @@ class SnesAnalysisTests(unittest.TestCase):
         self.assertEqual(2, facts[0x009007].length)
         self.assertEqual("STP", facts[0x009009].mnemonic)
 
+    def test_mutual_calls_agree_in_both_address_orders(self) -> None:
+        widths = []
+        for x, y in ((0x9020, 0x9030), (0x9030, 0x9020)):
+            code = bytearray(0x40)
+            code[:11] = bytes.fromhex("18 FB C2 20 20") + y.to_bytes(2, "little") + bytes.fromhex("A9 34 12 DB")
+            code[x - 0x9000 : x - 0x9000 + 8] = bytes.fromhex("E2 20 F0 03 20") + y.to_bytes(2, "little") + b"\x60"
+            code[y - 0x9000 : y - 0x9000 + 4] = b"\x20" + x.to_bytes(2, "little") + b"\x60"
+            result = analyze_snes(image_with_code(code))
+            facts = {item.logical_address: item for item in result.instructions}
+            if 0x9007 in facts:
+                widths.append(facts[0x9007].length)
+            else:
+                self.assertIn(("ambiguous-width", 0x9007), {(d.kind, d.logical_address) for d in result.diagnostics})
+                widths.append(None)
+        self.assertIn(widths, ([2, 2], [None, None]))
+
+    def test_deep_call_graph_reaches_the_last_routine(self) -> None:
+        code = bytearray()
+        for index in range(5000):
+            code += b"\x20" + (0x9000 + 4 * (index + 1)).to_bytes(2, "little") + b"\x60"
+        code += bytes.fromhex("E2 20 60")
+        result = analyze_snes(image_with_code(code))
+        self.assertEqual(0x9000 + 5000 * 4 + 2, result.instructions[-1].logical_address)
+        self.assertEqual(10002, len(result.instructions))
+
     def test_arithmetic_sets_the_carry_xce_reads(self) -> None:
         # Native, 16-bit A: LDA #$FFFF; CLC; ADC #$0001 (carry set); XCE back
         # to emulation, where LDA #$34 is one byte; STP.

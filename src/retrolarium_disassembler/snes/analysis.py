@@ -399,27 +399,6 @@ def _call_summaries(instructions: dict[int, Instruction]) -> dict[int, dict[str,
             )
         return seen
 
-    bodies: dict[int, set[int]] = {}
-    changed: dict[int, set[str]] = {}
-
-    def changes(entry: int, visiting: set[int]) -> set[str]:
-        if entry in changed:
-            return changed[entry]
-        if entry in visiting:
-            return set()
-        visiting.add(entry)
-        bodies.setdefault(entry, body(entry))
-        fields: set[str] = set()
-        for address in bodies[entry]:
-            instruction = instructions[address]
-            fields |= {field for field, mnemonics in _CALLEE_CHANGES.items() if instruction.mnemonic in mnemonics}
-            if instruction.mnemonic in {"JSR", "JSL"}:
-                for flow in instruction.flows:
-                    if flow.kind == "call" and flow.target is not None:
-                        fields |= changes(flow.target, visiting)
-        changed[entry] = fields
-        return fields
-
     callees = {
         flow.target
         for instruction in instructions.values()
@@ -427,14 +406,35 @@ def _call_summaries(instructions: dict[int, Instruction]) -> dict[int, dict[str,
         for flow in instruction.flows
         if flow.kind == "call" and flow.target is not None
     }
+    # Collect local effects once. Propagate them backwards along call
+    # edges until no caller gains a field, including inside recursive groups.
+    callers: dict[int, set[int]] = {entry: set() for entry in callees}
+    changed: dict[int, set[str]] = {entry: set() for entry in callees}
+    returns: dict[int, list[CpuState]] = {entry: [] for entry in callees}
+    for entry in callees:
+        for address in body(entry):
+            instruction = instructions[address]
+            changed[entry].update(
+                field for field, mnemonics in _CALLEE_CHANGES.items() if instruction.mnemonic in mnemonics
+            )
+            if instruction.mnemonic in _RETURNS:
+                returns[entry].append(instruction.state_after)
+            for flow in instruction.flows:
+                if flow.kind == "call" and flow.target is not None:
+                    callers[flow.target].add(entry)
+
+    pending = deque(entry for entry in callees if changed[entry])
+    while pending:
+        callee = pending.popleft()
+        for caller in callers[callee]:
+            if not changed[callee] <= changed[caller]:
+                changed[caller].update(changed[callee])
+                pending.append(caller)
+
     summaries: dict[int, dict[str, int | None]] = {}
     for entry in sorted(callees):
-        fields = changes(entry, set())
-        exits = [
-            instructions[address].state_after
-            for address in bodies.get(entry, body(entry))
-            if instructions[address].mnemonic in _RETURNS
-        ]
+        fields = changed[entry]
+        exits = returns[entry]
         summary: dict[str, int | None] = {}
         for field in sorted(fields):
             values = {getattr(state, field) for state in exits}

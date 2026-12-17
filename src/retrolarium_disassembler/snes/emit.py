@@ -268,9 +268,15 @@ def emit_project(
             diagnostics.append(f"logical aliases disagree at ROM ${instruction.physical_offset:06X}")
             instructions.pop(instruction.physical_offset, None)
 
+    bank_size = 0x8000 if image.header.map_mode == "lorom" else 0x10000
     pointers: dict[int, PointerCandidate] = {}
     for candidate in pointer_candidates:
         if candidate.status != "accepted" or candidate.schema_id.startswith("snes.vectors"):
+            continue
+        # Each bank is a separate linker segment. Emit a crossing
+        # table as ordinary bytes on both sides of the boundary.
+        if candidate.physical_start // bank_size != (candidate.physical_end - 1) // bank_size:
+            diagnostics.append(f"pointer table at ROM ${candidate.physical_start:06X} crosses banks: kept as bytes")
             continue
         if candidate.physical_start in pointers:
             diagnostics.append(f"overlapping pointer claims at ROM ${candidate.physical_start:06X}")
@@ -289,7 +295,10 @@ def emit_project(
     for offset in sorted(instructions):
         instruction = instructions[offset]
         byte_range = range(offset, offset + instruction.length)
-        if any(owners[item] > 1 for item in byte_range):
+        if offset // bank_size != (offset + instruction.length - 1) // bank_size:
+            diagnostics.append(f"instruction at ROM ${offset:06X} crosses banks: kept as bytes")
+            del instructions[offset]
+        elif any(owners[item] > 1 for item in byte_range):
             diagnostics.append(f"instructions overlap at ROM ${offset:06X}: kept as bytes")
             del instructions[offset]
         elif any(header_start <= item < header_end for item in byte_range):
@@ -308,7 +317,6 @@ def emit_project(
             continue
         claims.update(byte_range)
 
-    bank_size = 0x8000 if image.header.map_mode == "lorom" else 0x10000
     # A HiROM image an odd number of 32 KB long ends in half a bank.
     bank_count = -(-len(image.data) // bank_size)
     units: list[str] = []

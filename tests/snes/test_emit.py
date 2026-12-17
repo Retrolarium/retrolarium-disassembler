@@ -52,6 +52,20 @@ class SnesEmitTests(unittest.TestCase):
                 self.assertTrue((root / "linker.cfg").is_file())
                 self.assertTrue((root / "Makefile").is_file())
 
+    def test_far_table_spanning_hirom_banks_is_emitted_once(self) -> None:
+        from retrolarium_core.snes import parse_snes
+
+        data = bytearray(probe_image("hirom").data + bytes(0x10000))
+        data[0x1FFFD:0x20006] = bytes.fromhex("00 90 00 23 90 00 27 90 00")
+        image = parse_snes(bytes(data))
+        analysis = analyze_snes(image)
+        pointers = detect_pointer_candidates(image, analysis)
+        symbols = generate_symbols(image, analysis, pointers)
+        with tempfile.TemporaryDirectory() as directory:
+            result = emit_project(Path(directory), image, analysis, pointers, symbols)
+            self.assertIn("pointer table at ROM $01FFFD crosses banks: kept as bytes", result.diagnostics)
+            self.assertEqual(3, len(result.bank_units))
+
     def test_a_hirom_image_ending_in_half_a_bank_is_emitted_whole(self) -> None:
         from retrolarium_core.snes import parse_snes
         from helpers import cartridge

@@ -876,6 +876,20 @@ class M68kAbstractTests(unittest.TestCase):
         self.assertEqual((), result.indirect_edges)
         self.assertIn(0x212, result.unresolved_indirect_addresses)
 
+    def test_movem_store_covers_each_register_and_preserves_adjacent_slots(self) -> None:
+        for mnemonic, mask, width in (("MOVEM.L", "48 F8 00 07", 4), ("MOVEM.W", "48 B8 00 07", 2)):
+            with self.subTest(mnemonic=mnemonic):
+                base = 0xFF8000
+                after = base + width * 3
+                value = AbstractValue.constant(0x300)
+                state = AbstractState.initial().with_memory(after, value)
+                for offset in (width, 2 * width):
+                    state = state.with_memory(base + offset, value)
+                store = replace(
+                    fact(0x200, mnemonic, "{D0 D1 D2}|(0xffff8000).w"), raw=bytes.fromhex(mask + " 80 00"), length=6
+                )
+                self.assertEqual(((after, value),), transfer_instruction(store, state).memory)
+
     def test_movem_restore_clobbers_listed_registers(self) -> None:
         initial = (
             AbstractState.initial()

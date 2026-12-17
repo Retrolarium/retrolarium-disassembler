@@ -1507,7 +1507,17 @@ def _invalidate_written_memory(fact: InstructionFact, operands: list[str], state
     if absolute is None:
         # A register-relative write may alias any tracked address.
         return state.without_memory()
-    return state.without_memory(int(absolute.group(1), 0), _operation_bits(mnemonic) // 8)
+    size = _operation_bits(mnemonic) // 8
+    if mnemonic in {"MOVEM.W", "MOVEM.L"}:
+        # The extension mask counts every stored register, including the
+        # second and later words that may replace tracked callback slots.
+        count = int.from_bytes(fact.raw[2:4], "big").bit_count() if len(fact.raw) >= 4 else 0
+        if not count:
+            count = len(_register_list(operands[0]))
+        if not count:
+            return state.without_memory()
+        size *= count
+    return state.without_memory(int(absolute.group(1), 0), size)
 
 
 def _transfer_values(
