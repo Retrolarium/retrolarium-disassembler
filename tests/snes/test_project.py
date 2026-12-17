@@ -64,7 +64,7 @@ class SnesProjectTests(unittest.TestCase):
             self.assertEqual("snes", plan["platform"])
             self.assertEqual("snespal", plan["arguments"][0])
             self.assertEqual("-cart", plan["arguments"][1])
-            self.assertEqual(str(rebuilt), plan["arguments"][2])
+            self.assertEqual(str(rebuilt.resolve()), plan["arguments"][2])
 
 
 if __name__ == "__main__":
