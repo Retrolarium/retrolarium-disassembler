@@ -42,10 +42,11 @@ class OutputGuardTests(unittest.TestCase):
             rom = output / "generated" / "assets" / "header.bin"
             rom.parent.mkdir(parents=True)
             rom.write_bytes(b"NES\x1a")
-            with self.assertRaises(OutputError):
+            with self.assertRaisesRegex(OutputError, "ROM lies inside"):
                 guard_output(rom, output, replace=False)
-            # Beside the project, at the folder's top, it is safe.
-            guard_output(output / "game.nes", output, replace=False)
+            # Move the input out of generated/ so it leaves no untracked asset.
+            safe_rom = rom.rename(output / "game.nes")
+            guard_output(safe_rom, output, replace=False)
 
     def test_sources_edited_since_the_last_run_need_replace(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

@@ -171,7 +171,7 @@ class StudioPresetTests(unittest.TestCase):
             project = output / "smb1-ju.rlj"
             self.assertTrue(project.is_file())
             self.assertEqual("ready", result["status"])
-            self.assertEqual(str(project), result["project_file"])
+            self.assertEqual(str(project.resolve()), result["project_file"])
             self.assertEqual(["world", "levels", "code"], result["enabled_tabs"])
             self.assertTrue(result["built"])
             self.assertEqual(1, create_mock.call_count)
