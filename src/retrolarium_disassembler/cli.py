@@ -15,6 +15,7 @@ from pathlib import Path
 import sys
 
 from retrolarium_disassembler import __version__
+from retrolarium_disassembler.files import sha256_file, write_json_atomic
 
 
 def _default_tool_root() -> Path:
@@ -42,10 +43,55 @@ class OutputError(RuntimeError):
 
 # Sources a person may have edited in a generated project (assembler output
 # and builds are the tools' own).
-_SOURCE_SUFFIXES = {".asm", ".s", ".inc", ".cfg", ".68k", ".z80"}
+_SOURCE_SUFFIXES = {".asm", ".s", ".inc", ".cfg", ".68k", ".z80", ".bin"}
+SOURCE_HASHES = ".retrolarium-source-hashes.json"
 # In the output folder while a run writes it: still there, that run did not
 # finish, and the sources it rewrote are newer than the manifest.
 RUN_MARKER = ".retrolarium-run-in-progress"
+
+
+def _source_hashes(generated: Path) -> dict[str, str]:
+    return {
+        path.relative_to(generated).as_posix(): sha256_file(path)
+        for path in generated.rglob("*")
+        if path != generated / "rebuilt.bin"
+        and "build" not in path.relative_to(generated).parts
+        and (path.suffix.lower() in _SOURCE_SUFFIXES or path.name == "Makefile")
+        and path.is_file()
+    }
+
+
+def _previous_sources(output: Path, generated: Path, current: dict[str, str]) -> dict[str, str]:
+    snapshot = output / SOURCE_HASHES
+    try:
+        if snapshot.is_file():
+            hashes = json.loads(snapshot.read_text(encoding="utf-8"))
+            if isinstance(hashes, dict):
+                return hashes
+            raise ValueError("invalid source hashes")
+        # Previous releases recorded binary hashes in the manifest. NES
+        # regions cover entire files, including all banks of a single CHR.
+        marks = [output / name for name in ("retrolarium-project.json", "manifest.json")]
+        mark = max((path for path in marks if path.is_file()), key=lambda path: path.stat().st_mtime_ns, default=None)
+        if mark is None:
+            return {}
+        manifest = json.loads(mark.read_text(encoding="utf-8"))
+        hashes = {
+            item["path"].removeprefix("generated/"): item["sha256"]
+            for item in manifest.get("assets", {}).get("items", [])
+        }
+        for region in manifest.get("input", {}).get("regions", []):
+            name = region["name"]
+            if name in {"header", "trainer", "chr", "copier_header"}:
+                hashes["assets/" + name.replace("_", "-") + ".bin"] = region["sha256"]
+        # Text inputs in older projects only have timestamps.
+        written = mark.stat().st_mtime_ns
+        for name, digest in current.items():
+            if not name.lower().endswith(".bin") and (generated / name).stat().st_mtime_ns <= written:
+                hashes[name] = digest
+        return hashes
+    except (ValueError, KeyError, TypeError, AttributeError) as exc:
+        raise OutputError(f"cannot identify unchanged sources in {generated}; --replace overwrites them") from exc
 
 
 def guard_output(rom: Path, output: Path, replace: bool) -> None:
@@ -59,18 +105,11 @@ def guard_output(rom: Path, output: Path, replace: bool) -> None:
     if rom.is_relative_to(output) and rom.parent != output:
         raise OutputError(f"the ROM lies inside the output folder ({rom}): choose another output folder")
     generated = output / "generated"
-    marks = [path for path in (output / "retrolarium-project.json", output / "manifest.json") if path.is_file()]
-    if replace or not generated.is_dir() or not marks:
+    if replace or not generated.is_dir():
         return
-    written = max(path.stat().st_mtime for path in marks)
-    edited = sorted(
-        path
-        for path in generated.rglob("*")
-        if path.is_file()
-        and path.suffix.lower() in _SOURCE_SUFFIXES
-        and "build" not in path.relative_to(generated).parts
-        and path.stat().st_mtime > written + 1
-    )
+    current = _source_hashes(generated)
+    previous = _previous_sources(output, generated, current)
+    edited = sorted(name for name, digest in current.items() if previous.get(name) != digest)
     if edited and (output / RUN_MARKER).is_file():
         raise OutputError(
             f"the previous run into {output} did not finish: the {len(edited)} source file(s) in {generated} "
@@ -79,7 +118,7 @@ def guard_output(rom: Path, output: Path, replace: bool) -> None:
     if edited:
         raise OutputError(
             f"{len(edited)} source file(s) in {generated} changed since the last run "
-            f"(first: {edited[0].relative_to(generated).as_posix()}); --replace overwrites them"
+            f"(first: {edited[0]}); --replace overwrites them"
         )
 
 
@@ -92,6 +131,7 @@ def guarded_output(rom: Path, output: Path, replace: bool) -> Iterator[None]:
     marker = output / RUN_MARKER
     marker.write_text("a run into this folder has not finished\n", encoding="utf-8")
     yield
+    write_json_atomic(output / SOURCE_HASHES, _source_hashes(output / "generated"))
     marker.unlink(missing_ok=True)
 
 

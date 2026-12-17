@@ -466,12 +466,16 @@ python tools/test.py --suite python
 
 The `disassemble` commands and `megadrive emit` guard their output folder: they
 refuse a ROM inside a subfolder of it, and a rerun over generated sources
-changed since the previous run unless `--replace` says to overwrite them. While
-a run writes the folder it holds `.retrolarium-run-in-progress`; a run that was
-interrupted or failed leaves it, and the next run then reports the unfinished
-run rather than edits. The `analyze` commands are not guarded: they write
-analysis artifacts (`nes analyze` its own `manifest.json`), so give them a
-folder of their own rather than a disassembly's.
+changed since the previous run unless `--replace` says to overwrite them. A
+successful run records SHA-256 hashes of assembly sources, linker scripts,
+Makefiles and binary inputs (including CHR and opaque data) in
+`.retrolarium-source-hashes.json`. Older projects use manifest hashes for binary
+inputs and modification times for text files. While a run writes the folder it
+holds `.retrolarium-run-in-progress`; a run that was interrupted or failed
+leaves it, and the next run then reports the unfinished run rather than edits.
+The `analyze` commands are not guarded: they write analysis artifacts
+(`nes analyze` its own `manifest.json`), so give them a folder of their own
+rather than a disassembly's.
 
 `nes analyze` writes one isolated `banks/bankNN/` workspace per canonical PRG
 projection plus a merged `instructions.json`. Every instruction and flow has an

@@ -81,6 +81,52 @@ class OutputGuardTests(unittest.TestCase):
             self.assertTrue((output / RUN_MARKER).is_file())
             guard_output(rom, output, replace=False)
 
+    def test_unchanged_sources_can_be_generated_again_after_copying(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory)
+            rom = output / "game.nes"
+            with guarded_output(rom, output, replace=False):
+                generated = output / "generated"
+                generated.mkdir()
+                source = generated / "main.asm"
+                source.write_text("nop", encoding="utf-8")
+            os.utime(source, (time.time() + 10,) * 2)
+            guard_output(rom, output, replace=False)
+
+    def test_old_binary_inputs_match_manifest_after_a_build(self) -> None:
+        import hashlib
+        import json
+
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory)
+            generated = output / "generated"
+            data = generated / "data"
+            data.mkdir(parents=True)
+            binary = data / "opaque-000200.bin"
+            binary.write_bytes(b"resource")
+            item = {"path": "generated/data/opaque-000200.bin", "sha256": hashlib.sha256(b"resource").hexdigest()}
+            (output / "retrolarium-project.json").write_text(
+                json.dumps({"assets": {"items": [item]}}), encoding="utf-8"
+            )
+            (generated / "rebuilt.bin").write_bytes(b"rebuild")
+            guard_output(output / "game.bin", output, replace=False)
+
+    def test_binary_inputs_and_makefile_are_protected_even_with_restored_timestamps(self) -> None:
+        for name in ("assets/chr.bin", "data/opaque-000200.bin", "Makefile", "src/game.asm"):
+            with self.subTest(name=name), tempfile.TemporaryDirectory() as directory:
+                output = Path(directory)
+                rom = output / "game.nes"
+                source = output / "generated" / name
+                with guarded_output(rom, output, replace=False):
+                    source.parent.mkdir(parents=True)
+                    source.write_bytes(b"original")
+                stamp = source.stat().st_mtime_ns
+                source.write_bytes(b"modified")
+                os.utime(source, ns=(stamp, stamp))
+                with self.assertRaisesRegex(OutputError, "--replace"):
+                    guard_output(rom, output, replace=False)
+                guard_output(rom, output, replace=True)
+
     def test_a_finished_run_removes_its_mark(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             output = Path(directory) / "new"
