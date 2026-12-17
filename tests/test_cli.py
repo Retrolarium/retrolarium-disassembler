@@ -14,6 +14,27 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from retrolarium_disassembler.cli import RUN_MARKER, OutputError, guard_output, guarded_output
 
 
+class PresetCommandTests(unittest.TestCase):
+    def test_missing_kit_has_an_install_hint(self) -> None:
+        from contextlib import redirect_stderr
+        import io
+        from unittest.mock import patch
+        from retrolarium_disassembler.cli import main
+
+        stderr = io.StringIO()
+        with (
+            patch.dict(sys.modules),
+            patch("importlib.util.find_spec", return_value=None),
+            patch.object(Path, "is_dir", return_value=False),
+            redirect_stderr(stderr),
+        ):
+            sys.modules.pop("retrolarium_disassembler.preset", None)
+            self.assertEqual(main(["preset", "game.nes", "--output", "project"]), 1)
+        self.assertTrue(stderr.getvalue().startswith("error: "))
+        self.assertIn('python -m pip install ".[studio]"', stderr.getvalue())
+        self.assertEqual(1, len(stderr.getvalue().splitlines()))
+
+
 class OutputGuardTests(unittest.TestCase):
     def test_a_rom_inside_the_output_folder_is_refused(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

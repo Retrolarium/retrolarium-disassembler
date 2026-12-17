@@ -18,6 +18,7 @@ import sys
 import tempfile
 from typing import Any
 
+from retrolarium_disassembler import AnalysisError
 from retrolarium_disassembler.nes.pipeline import disassemble_nes
 
 
@@ -32,7 +33,9 @@ def _find_kit() -> None:
         if (candidate / "retrolarium_kit").is_dir():
             sys.path.append(str(candidate))
             return
-    raise ImportError("rldisasm preset needs Retrolarium Kit: install retrolarium-disassembler[studio]")
+    raise AnalysisError(
+        'rldisasm preset needs Retrolarium Kit. From the Disassembler checkout, run python -m pip install ".[studio]"'
+    )
 
 
 _find_kit()

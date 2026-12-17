@@ -42,7 +42,11 @@ This is an advanced command-line tool for analyzing your own ROMs. For editing
 already supported games, start with the
 [Studio download](https://github.com/Retrolarium/retrolarium-studio/releases).
 Disassembler itself needs Python 3.11+, Git and a 64-bit JDK 21 or later (`java`
-and `javac`, with `JAVA_HOME` pointing to the JDK).
+and `javac`, with `JAVA_HOME` pointing to the JDK). Use a supported 64-bit
+Windows or Linux system, or macOS with a compatible JDK. Windows XP and Windows
+7 cannot run this tool. For example, the oldest macOS release on the
+[Oracle JDK 21 supported list](https://www.oracle.com/java/technologies/javase/products-doc-jdk21certconfig.html)
+is macOS 15 (through 15.6) on Intel or Apple Silicon.
 
 On Windows or Linux, clone Core beside this checkout and install the chosen
 local sources together:
@@ -58,9 +62,9 @@ are also recognized by the source launcher. With multiple archives, install the
 one you intend explicitly. `RETROLARIUM_CORE` names the native `rlcore`
 executable for codecs; it does not name a Python import folder.
 
-An ordinary `pip install .` gets Core from the exact Git source commit pinned in
-`pyproject.toml`, rather than an unqualified package name on PyPI. Install Kit
-as well to build/verify generated projects or use `rldisasm preset`; its
+From this checkout, `python -m pip install .` installs Core at the exact Git
+commit in `pyproject.toml`. For `rldisasm preset` and project builds use
+`python -m pip install ".[studio]"` to include the pinned Kit commit. The
 assemblers need prepared payloads (see Kit's installation instructions). Docker
 is optional for normal analysis, and needed only for explicit container build
 verification and building the open fixture toolchains below. On Windows,
@@ -564,13 +568,12 @@ runner. `--jobs`, `--config` and `--build-dir` control CMake. Windows, POSIX and
 filesystem-specific assertions still run on their own platforms; the common
 runner does not pretend another host has those APIs.
 
-## Core revision in CI
+## Core and Kit revisions in CI
 
-CI checks out the full Core commit recorded in `.github/core-ref`, so rerunning
-an older revision uses the same dependency. `python tools/core_pin.py` validates
-and prints the pin. To update it, test the intended Core commit with this
-checkout, put its full lowercase SHA in that file, and commit the update.
-Publish the Core commit before publishing a dependent pin update.
+CI uses the Core and Kit commits in `pyproject.toml`. Run
+`python tools/core_pin.py --with-kit` to print both revisions and check that the
+Core revision matches `.github/core-ref`. The preset integration step requires
+Kit, and fails if the entire preset module is skipped.
 
 The make entrypoints use `python` on Windows and `python3` elsewhere;
 `make PYTHON=...` selects an explicit interpreter.

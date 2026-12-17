@@ -4,6 +4,10 @@ The open games the build, ROM analysis and exact rebuild are tested on. Git
 holds only the build descriptions, pinned tool versions and minimal
 compatibility patches.
 
+Two development-only exceptions to SHA-256 pinning are the tagged GNU reference
+image in `tools/references/gnu` and the Python packages installed by pip in the
+SNES fixture image.
+
 ## Layout
 
 ```text
