@@ -111,6 +111,10 @@ def write_megadrive_project(root: Path) -> Path:
             "size": len(rom),
             "byte_order": "big",
             "cpu": "m68000",
+            "header": {},
+            "regions": [],
+            "vectors": [],
+            "address_ranges": [],
         },
         "analysis": {
             "path": "analysis/analysis.json",
@@ -144,6 +148,8 @@ def write_megadrive_project(root: Path) -> Path:
             ],
         },
         "source": {
+            "directory": "generated",
+            "instruction_encoding": "exact",
             "dialect": "asm68k-exact-first",
             "units": ["generated/main.68k", "generated/src/vectors.68k"],
             "coverage": {

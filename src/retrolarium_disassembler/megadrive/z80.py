@@ -177,7 +177,7 @@ def _detect_subroutine_copies(
         payload = image.data[payload_offset : payload_offset + size]
         copies.append(
             CrossCpuCopy(
-                edge_id=f"megadrive.cross.m68k-z80.{source_start:06X}.{destination_value:04X}",
+                edge_id=f"megadrive.cross.m68k-z80.{source_start:06X}.{destination_value:04X}.{size:04X}",
                 schema_id="megadrive.m68k-z80.subroutine-copy",
                 source_cpu_id="m68k",
                 source_space="m68k",
@@ -339,7 +339,7 @@ def detect_z80_copies(image: MegaDriveImage, facts: dict[int, InstructionFact]) 
         z80_start = target_start - Z80_WINDOW_START
         copies.append(
             CrossCpuCopy(
-                edge_id=(f"megadrive.cross.m68k-z80.{source_start:06X}.{z80_start:04X}"),
+                edge_id=(f"megadrive.cross.m68k-z80.{source_start:06X}.{z80_start:04X}.{size:04X}"),
                 schema_id="megadrive.m68k-z80.dbf-postincrement-copy",
                 source_cpu_id="m68k",
                 source_space="m68k",

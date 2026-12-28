@@ -381,17 +381,24 @@ def _u16le_candidates(image: InesImage, facts: dict[int, InstructionFact]) -> li
                 offset += 2
                 continue
             start = offset
+            dispatch = dispatch_references.get(start, dispatch_references.get(start + 1))
             entries: list[PointerEntry] = []
             while offset + 1 < scan_end:
+                if offset > start and (offset in dispatch_references or offset + 1 in dispatch_references):
+                    break
                 if offset in occupied or offset + 1 in occupied:
                     break
                 target = int.from_bytes(image.prg[offset : offset + 2], "little")
                 if not _mapped_target(image, target):
                     break
+                resolved = (target + 1) & 0xFFFF if dispatch == "rts" else target
+                if dispatch and (
+                    not _mapped_target(image, resolved) or cpu_to_prg_offset(image, resolved) in interiors
+                ):
+                    break
                 entries.append(PointerEntry(offset, cpu_base + offset, target))
                 offset += 2
             if len(entries) >= MIN_CANDIDATE_ENTRIES:
-                dispatch = dispatch_references.get(start, dispatch_references.get(start + 1))
                 if dispatch == "rts":
                     adjusted = [replace(entry, target=(entry.target + 1) & 0xFFFF) for entry in entries]
                     if all(_mapped_target(image, entry.target) for entry in adjusted):

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Separate uploads with different lengths. Preserve NES dispatch table
+  boundaries and invalidate condition codes after 68000 memory writes. Use the
+  shared Core project schema when loading manifests.
+
 - Recompute SNES call effects and diagnostics after state changes. Handle large
   sets of joins, block moves and repeated targets in pointer tables.
 

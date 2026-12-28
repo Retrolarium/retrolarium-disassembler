@@ -168,7 +168,7 @@ def detect_spc700_copies(image: SnesImage, analysis: AnalysisResult) -> tuple[Cr
         seen.add(key)
         copies.append(
             CrossCpuCopy(
-                edge_id=(f"snes.cross.w65c816-spc700.{source_start:06X}.{target_start:04X}"),
+                edge_id=(f"snes.cross.w65c816-spc700.{source_start:06X}.{target_start:04X}.{size:04X}"),
                 schema_id="snes.w65c816-spc700.fixed-indexed-apu-upload",
                 source_cpu_id="w65c816",
                 source_space="snes-rom",

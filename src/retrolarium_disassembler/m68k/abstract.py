@@ -1526,6 +1526,8 @@ def _transfer_values(
     operands: list[str],
     state: AbstractState,
 ) -> AbstractState:
+    if operands and operands[-1].strip().upper() in {"CCR", "SR"}:
+        return state.with_flags(**{name: TruthValue.UNKNOWN for name in "xnzvc"})
     if mnemonic.startswith("MOVEM") and len(operands) == 2:
         if "(" not in operands[1]:
             for register in _register_list(operands[1]):
@@ -1660,6 +1662,32 @@ def _transfer_values(
             bit = bit_value[0] % 32
             zero = _uniform_truth({not bool(value & (1 << bit)) for value in tested})
         return state.with_flags(z=zero)
+    # An unmodelled write still affects the condition codes. In particular
+    # a polling loop on memory must not inherit Z from a preceding MOVEQ.
+    op = mnemonic.partition(".")[0]
+    if operands and _register_name(operands[-1]) is None:
+        if op in {"BSET", "BCLR", "BCHG"}:
+            return state.with_flags(z=TruthValue.UNKNOWN)
+        if op in {"AND", "ANDI", "OR", "ORI", "EOR", "EORI", "NOT", "TAS"}:
+            return _with_logic_flags(state, AbstractValue.unknown(), _operation_bits(mnemonic))
+        if arithmetic or op in {
+            "ADDX",
+            "SUBX",
+            "NEG",
+            "NEGX",
+            "LSL",
+            "LSR",
+            "ASL",
+            "ASR",
+            "ROXL",
+            "ROXR",
+            "ABCD",
+            "SBCD",
+            "NBCD",
+        }:
+            return state.with_flags(**{name: TruthValue.UNKNOWN for name in "xnzvc"})
+        if op in {"ROL", "ROR"}:
+            return state.with_flags(**{name: TruthValue.UNKNOWN for name in "nzvc"})
     # Any other instruction that names a register as its last operand is
     # treated as writing it. A stale constant is unsafe when it later controls
     # an indirect branch.

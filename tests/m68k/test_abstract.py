@@ -627,6 +627,14 @@ class M68kAbstractTests(unittest.TestCase):
             {edge.confidence for edge in result.indirect_edges},
         )
 
+    def test_memory_operations_do_not_reuse_the_previous_zero_flag(self) -> None:
+        from retrolarium_disassembler.m68k.abstract import AbstractState, TruthValue, transfer_instruction
+
+        state = transfer_instruction(fact(0x200, "MOVEQ", "#0x1|D0"), AbstractState.initial())
+        self.assertEqual(state.flag("z"), TruthValue.FALSE)
+        for op, args in (("SUBQ.W", "#1|(0xffff8000).w"), ("NEG.B", "(A0)"), ("BSET", "#1|(A0)"), ("MOVE", "D0|CCR")):
+            self.assertEqual(transfer_instruction(fact(0x202, op, args), state).flag("z"), TruthValue.UNKNOWN)
+
     def test_known_branch_outcome_keeps_both_cfg_successors(self) -> None:
         image = parse_megadrive(cartridge(size=0x500))
         move = replace(

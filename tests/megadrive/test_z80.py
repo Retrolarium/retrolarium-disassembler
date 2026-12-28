@@ -195,7 +195,23 @@ class MegaDriveZ80Tests(unittest.TestCase):
 
         self.assertEqual((0x280, 0x2BF), (copy.source_start, copy.source_end))
         self.assertEqual((0x1000, 0x103F), (copy.target_start, copy.target_end))
-        self.assertEqual("megadrive.cross.m68k-z80.000280.1000", copy.edge_id)
+        self.assertEqual("megadrive.cross.m68k-z80.000280.1000.0040", copy.edge_id)
+
+    def test_two_copy_lengths_have_independent_edge_ids(self) -> None:
+        image = parse_megadrive(cartridge())
+        sequence = list(COPY_ROUTINE)
+        for pc, count in ((0x240, 0x3F), (0x250, 0x3E)):
+            sequence.extend(
+                [
+                    fact(pc, "LEA", "(0x280).l|A0", references=(InstructionReference(0x280, "DATA", 0),)),
+                    fact(pc + 4, "MOVE.W", f"#{count:#x}|D0w"),
+                    fact(pc + 8, "MOVE.W", "#0x1000|D1w"),
+                    fact(pc + 12, "BSR.W", "0x00000200", flows=(0x200,)),
+                ]
+            )
+        copies = detect_z80_copies(image, {item.physical_offset: item for item in sequence})
+        self.assertEqual({copy.size for copy in copies}, {63, 64})
+        self.assertEqual(len({copy.edge_id for copy in copies}), 2)
 
     def test_subroutine_copy_rejects_clobbered_parameter_and_ram_overflow(self) -> None:
         image = parse_megadrive(cartridge())

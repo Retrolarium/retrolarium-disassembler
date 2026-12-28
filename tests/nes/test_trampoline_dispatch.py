@@ -13,7 +13,9 @@ from retrolarium_disassembler.nes.pointers import accepted_code_entry_tables, de
 
 
 class TrampolineDispatchTests(unittest.TestCase):
-    def case(self, *, split=False, vector=0x10, high_store=None, high_index="Y", helper=True, overlap=False):
+    def case(
+        self, *, split=False, vector=0x10, high_store=None, high_index="Y", helper=True, overlap=False, neighbors=False
+    ):
         rom = bytearray(nrom16_image())
         rows = []
 
@@ -59,6 +61,9 @@ class TrampolineDispatchTests(unittest.TestCase):
             table = "50 C3 30 C2 70 C2 10 C2 90 C2 40 C2 A0 C2 80 C2"
         payload = bytes.fromhex(table)
         rom[16 + 0x100 : 16 + 0x100 + len(payload)] = payload
+        if neighbors:
+            rom[16 + 0xFE : 16 + 0x100] = bytes.fromhex("10 C2")
+            rom[16 + 0x10A : 16 + 0x10C] = bytes.fromhex("01 C0")
         image = parse_ines(bytes(rom))
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "facts.tsv"
@@ -76,6 +81,10 @@ class TrampolineDispatchTests(unittest.TestCase):
         self.assertEqual("nes.u16le", table.schema_id)
         self.assertIn("dispatch_reference=jsr_jmp_indirect", table.evidence)
         self.assertEqual([0xC230, 0xC210, 0xC240, 0xC250, 0xC220], [entry.target for entry in table.entries])
+        self.assertEqual({0: (0xC250,)}, dispatch_entry_seeds(image, facts, candidates))
+
+    def test_neighbors_do_not_hide_the_referenced_table(self):
+        image, facts, candidates = self.case(neighbors=True)
         self.assertEqual({0: (0xC250,)}, dispatch_entry_seeds(image, facts, candidates))
 
     def test_complete_dispatch_table_beats_a_high_scoring_structural_suffix(self):
