@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Match NES dispatch pairs to the vector or return stack that consumes them.
+  Keep unresolved SNES exits visible and separate adjacent and overlapping
+  pointer tables.
+
 - Separate uploads with different lengths. Preserve NES dispatch table
   boundaries and invalidate condition codes after 68000 memory writes. Use the
   shared Core project schema when loading manifests.

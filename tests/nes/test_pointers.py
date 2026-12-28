@@ -254,6 +254,19 @@ class PointerDetectionTests(unittest.TestCase):
         # The emitter only knows plain schemas; RTS tables stay raw bytes.
         self.assertNotIn(table, accepted_pointer_tables(candidates))
 
+    def test_high_array_first_is_not_a_word_dispatch(self) -> None:
+        image = self._dispatch_image("BD 40 C1 48 BD 46 C1 48 60", {0x140: "C2 C2 C2 C2 C2 C2 0F 1F 2F 3F 4F 5F"})
+        facts = self._load(
+            image,
+            "PRG0\tPRG0\tC000\t3\tBD 40 C1\tLDA\t0xc140,X\t\tFALL_THROUGH\t\t\n"
+            "PRG0\tPRG0\tC003\t1\t48\tPHA\t\t\tFALL_THROUGH\t\t\n"
+            "PRG0\tPRG0\tC004\t3\tBD 46 C1\tLDA\t0xc146,X\t\tFALL_THROUGH\t\t\n"
+            "PRG0\tPRG0\tC007\t1\t48\tPHA\t\t\tFALL_THROUGH\t\t\n"
+            "PRG0\tPRG0\tC008\t1\t60\tRTS\t\t\tTERMINATOR\t\t\n",
+        )
+        (table,) = accepted_code_entry_tables(detect_pointer_candidates(image, facts))
+        self.assertEqual([e.target for e in table.entries], list(range(0xC210, 0xC270, 16)))
+
     def test_u16le_rts_dispatch_uses_target_minus_one(self) -> None:
         image = self._dispatch_image(
             "BD 01 C1 48 BD 00 C1 48 60",

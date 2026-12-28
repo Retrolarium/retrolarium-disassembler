@@ -133,8 +133,9 @@ def _evaluate(
     accepted = len(entries) >= MIN_ENTRIES and instruction_targets == len(entries) and not contradictions
     score = min(100, 45 + len(entries) * 5 + instruction_targets * 10)
     slug = schema_id.removeprefix("snes.").replace(".", "-")
+    suffix = f"_{len(entries)}" if schema_id == "snes.split-lo-hi-bank" else ""
     return PointerCandidate(
-        candidate_id=f"Ptr_{slug}_{logical_start:06X}",
+        candidate_id=f"Ptr_{slug}_{logical_start:06X}{suffix}",
         schema_id=schema_id,
         physical_start=physical_start,
         physical_end=physical_end,
@@ -170,7 +171,7 @@ def _u16_candidates(
             while offset + 2 <= len(image.data):
                 # The low word of an adjacent far table can itself be
                 # a valid near pointer, including a repeated handler.
-                if offset in far_starts and len(targets) >= MIN_ENTRIES:
+                if offset > start and offset in far_starts:
                     break
                 if offset in occupied or offset + 1 in occupied:
                     break
@@ -429,13 +430,13 @@ def _resolve_overlaps(candidates: list[PointerCandidate]) -> list[PointerCandida
             candidate.schema_id,
         ),
     )
-    retained: set[str] = set()
+    retained: set[tuple[str, int, int]] = set()
     occupied: set[int] = set()
     for candidate in accepted:
         byte_range = set(range(candidate.physical_start, candidate.physical_end))
         if occupied & byte_range:
             continue
-        retained.add(candidate.candidate_id)
+        retained.add((candidate.schema_id, candidate.physical_start, candidate.physical_end))
         occupied.update(byte_range)
     return [
         replace(
@@ -444,7 +445,8 @@ def _resolve_overlaps(candidates: list[PointerCandidate]) -> list[PointerCandida
             score=max(0, candidate.score - 30),
             contradictions=candidate.contradictions + ("overlaps_stronger_candidate",),
         )
-        if candidate.status == "accepted" and candidate.candidate_id not in retained
+        if candidate.status == "accepted"
+        and (candidate.schema_id, candidate.physical_start, candidate.physical_end) not in retained
         else candidate
         for candidate in candidates
     ]

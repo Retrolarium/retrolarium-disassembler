@@ -18,6 +18,32 @@ from snes.builders import probe_image
 
 
 class SnesPointerTests(unittest.TestCase):
+    def test_short_near_run_does_not_consume_first_far_entry(self) -> None:
+        from dataclasses import replace
+        from retrolarium_disassembler.snes.pointers import _u16_candidates, _u24_candidates, _resolve_overlaps
+
+        data = bytes.fromhex("00 90 00 90 10 90 20 90 00 30 90 00 40 90 00")
+        image = replace(probe_image("lorom"), data=data + bytes(0x2000))
+        starts = set(range(0x9000, 0x9050, 16))
+        far = _u24_candidates(image, set(), set(), starts)
+        near = _u16_candidates(
+            image, set(), set(), starts, frozenset(c.physical_start for c in far if c.status == "accepted")
+        )
+        kept = accepted_pointer_tables(_resolve_overlaps(near + far))
+        self.assertEqual([(t.schema_id, t.physical_start) for t in kept], [("snes.u24le.far", 6)])
+
+    def test_split_lengths_have_distinct_ids_and_compete_for_bytes(self) -> None:
+        from dataclasses import replace
+        from retrolarium_disassembler.snes.pointers import _split_candidates, _resolve_overlaps
+
+        data = bytes([0x41]) * 256 + bytes.fromhex("00 10 20 80 80 80 80 80 80 80 80 80") + bytes(40)
+        image = replace(probe_image("lorom"), data=data)
+        candidates = _split_candidates(image, {0, 16, 32, 128}, set(), {0x808000, 0x808010, 0x808020, 0x808080})
+        tables = [t for t in _resolve_overlaps(candidates) if t.physical_start == 256]
+        self.assertEqual({len(t.entries) for t in tables}, {3, 4})
+        self.assertEqual(len({t.candidate_id for t in tables}), len(tables))
+        self.assertEqual([len(t.entries) for t in accepted_pointer_tables(tables)], [4])
+
     def test_repeated_handlers_and_long_tables(self) -> None:
         from dataclasses import replace
         from retrolarium_disassembler.snes.pointers import _u16_candidates, _u24_candidates

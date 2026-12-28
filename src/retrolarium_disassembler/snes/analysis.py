@@ -414,6 +414,7 @@ def _call_summaries(instructions: dict[int, Instruction]) -> dict[int, dict[str,
     callers: dict[int, set[int]] = {entry: set() for entry in callees}
     changed: dict[int, set[str]] = {entry: set() for entry in callees}
     returns: dict[int, list[CpuState]] = {entry: [] for entry in callees}
+    incomplete = set()
     for entry in callees:
         for address in body(entry):
             instruction = instructions[address]
@@ -425,6 +426,13 @@ def _call_summaries(instructions: dict[int, Instruction]) -> dict[int, dict[str,
                 changed[entry].update(
                     field for field, mnemonics in _CALLEE_CHANGES.items() if instruction.mnemonic in mnemonics
                 )
+            # A decoded RTS is not the whole summary when a sibling
+            # branch leaves the known body (for example a tail dispatch).
+            if any(
+                flow.kind in {"jump", "branch", "fallthrough"} and flow.target not in instructions
+                for flow in instruction.flows
+            ):
+                incomplete.add(entry)
             if any(flow.kind == "call" and flow.target is None for flow in instruction.flows):
                 changed[entry].update(_CALLEE_CHANGES)
             if instruction.mnemonic in _RETURNS:
@@ -434,7 +442,7 @@ def _call_summaries(instructions: dict[int, Instruction]) -> dict[int, dict[str,
                     callers[flow.target].add(entry)
 
     for entry in callees:
-        if not returns[entry]:
+        if not returns[entry] or entry in incomplete:
             changed[entry].update(_CALLEE_CHANGES)
     pending = deque(entry for entry in callees if changed[entry])
     while pending:
@@ -447,7 +455,7 @@ def _call_summaries(instructions: dict[int, Instruction]) -> dict[int, dict[str,
     summaries: dict[int, dict[str, int | None]] = {}
     for entry in sorted(callees):
         fields = changed[entry]
-        exits = returns[entry]
+        exits = [] if entry in incomplete else returns[entry]
         summary: dict[str, int | None] = {}
         for field in sorted(fields):
             values = {getattr(state, field) for state in exits}

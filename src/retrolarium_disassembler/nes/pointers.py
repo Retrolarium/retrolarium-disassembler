@@ -97,7 +97,7 @@ def accepted_pointer_tables(candidates: tuple[PointerCandidate, ...]) -> tuple[P
 
 
 RTS_SCHEMAS = frozenset({"nes.u16le.rts_minus_one", "nes.split_lo_hi.rts_minus_one"})
-DISPATCH_WINDOW = 8
+DISPATCH_WINDOW = 16
 DISPATCH_EVIDENCE_PREFIX = "dispatch_reference="
 
 
@@ -175,54 +175,77 @@ def _trampoline_dispatch_references(image: InesImage, facts: dict[int, Instructi
             continue
         if high_offset == low_offset + 1:
             references[low_offset] = "jsr_jmp_indirect"
-            references[high_offset] = "jsr_jmp_indirect"
     return references
 
 
-def _dispatch_references(image: InesImage, facts: dict[int, InstructionFact]) -> dict[int, str]:
-    """Map indexed-load table offsets to the dispatch idiom that consumes them.
+def _dispatch_pairs(image: InesImage, facts: dict[int, InstructionFact]) -> dict[tuple[int, int], str]:
+    """Pair the low and high loads consumed by the same JMP or RTS.
 
-    ``rts`` means the loaded byte is pushed and consumed by RTS (target - 1);
-    ``jmp_indirect`` means the byte feeds a later ``JMP (abs)``.
-    ``jsr_jmp_indirect`` additionally proves the RAM stores and JSR trampoline.
+    Seeing only one indexed load is insufficient to identify word alignment.
+    Split arrays can be in either order for RTS (high byte pushed first).
     """
+    pairs = {}
     ordered = [facts[offset] for offset in sorted(facts)]
-    references = _trampoline_dispatch_references(image, facts)
-    for index, fact in enumerate(ordered):
-        if fact.mnemonic.upper() not in {"LDA", "LDX", "LDY"}:
+    for pos, end in enumerate(ordered):
+        rts = end.raw == b"\x60"
+        if not rts and not (len(end.raw) == 3 and end.raw[0] == 0x6C):
             continue
-        operands = fact.operands.replace(" ", "").upper()
-        if operands.startswith(("#", "(")) or not operands.endswith((",X", ",Y")):
+        vector = int.from_bytes(end.raw[1:], "little")
+        high = (vector & 0xFF00) | ((vector + 1) & 0xFF)
+        sources = {}
+        next_offset = end.physical_offset
+        for i in range(pos - 1, max(0, pos - DISPATCH_WINDOW) - 1, -1):
+            item = ordered[i]
+            if item.physical_offset + item.length != next_offset or item.flow_type.upper() != "FALL_THROUGH":
+                break
+            next_offset = item.physical_offset
+            if rts:
+                if item.mnemonic in {"PLA", "PHP", "PLP", "TXS"}:
+                    break
+                if item.raw != b"\x48":
+                    continue
+                slot = len(sources)  # last byte pushed is the low byte
+            else:
+                if item.raw[0] not in {0x85, 0x8D, 0x86, 0x8E, 0x84, 0x8C}:
+                    continue
+                address = int.from_bytes(item.raw[1:], "little")
+                if address not in (vector, high):
+                    continue
+                slot = int(address == high)
+                if slot in sources or item.mnemonic.upper() != "STA":
+                    break
+            if not i:
+                break
+            load = ordered[i - 1]
+            if load.physical_offset + load.length != item.physical_offset or load.raw[0] not in {0xBD, 0xB9}:
+                break
+            sources[slot] = (load, i - 1)
+            if len(sources) == 2:
+                break
+        if len(sources) != 2:
             continue
-        match = OPERAND_HEX_RE.search(fact.operands)
-        if match is None:
+        low, a = sources[0]
+        upper, b = sources[1]
+        if low.raw[0] != upper.raw[0]:
             continue
+        low_address = int.from_bytes(low.raw[1:], "little")
+        high_address = int.from_bytes(upper.raw[1:], "little")
+        reg = "X" if low.raw[0] == 0xBD else "Y"
+        writes = [
+            op.mnemonic.upper()
+            for op in ordered[min(a, b) + 1 : max(a, b)]
+            if op.mnemonic.upper() in {"IN" + reg, "DE" + reg, "LD" + reg, "TA" + reg, "TS" + reg}
+        ]
+        if writes:
+            if writes != ["IN" + reg] or a >= b or low_address != high_address:
+                continue
+            high_address += 1
         try:
-            table_offset = cpu_to_prg_offset(image, int(match.group(1), 16))
+            pair = cpu_to_prg_offset(image, low_address), cpu_to_prg_offset(image, high_address)
         except ValueError:
             continue
-        pushed = False
-        kind: str | None = None
-        expected = fact.physical_offset + fact.length
-        for follower in ordered[index + 1 : index + 1 + DISPATCH_WINDOW]:
-            if follower.physical_offset != expected:
-                break
-            expected += follower.length
-            mnemonic = follower.mnemonic.upper()
-            if mnemonic == "PHA":
-                pushed = True
-            elif mnemonic == "RTS":
-                kind = "rts" if pushed else None
-                break
-            elif mnemonic == "JMP":
-                if follower.operands.lstrip().startswith("("):
-                    kind = "jmp_indirect"
-                break
-            elif follower.flow_type.upper() == "TERMINATOR":
-                break
-        if kind is not None:
-            references.setdefault(table_offset, kind)
-    return references
+        pairs[pair] = "rts" if rts else "jmp_indirect"
+    return pairs
 
 
 def _instruction_sets(
@@ -364,10 +387,8 @@ def _evaluate_u16le(
 def _u16le_candidates(image: InesImage, facts: dict[int, InstructionFact]) -> list[PointerCandidate]:
     occupied, interiors, instruction_starts, control_targets = _instruction_sets(image, facts)
     operand_reference_offsets = _operand_reference_offsets(image, facts)
-    references = _dispatch_references(image, facts)
-    # A low/high load pair gives one little-endian start. Starting at the
-    # high byte instead can produce a plausible but shifted run of words.
-    dispatch_references = {k: v for k, v in references.items() if references.get(k - 1) != v}
+    dispatch_references = {low: kind for (low, high), kind in _dispatch_pairs(image, facts).items() if high == low + 1}
+    dispatch_references.update(_trampoline_dispatch_references(image, facts))
     candidates: list[PointerCandidate] = []
     scan_end = max(0, len(image.prg) - 6)
     cpu_base = canonical_prg_start(image)
@@ -442,21 +463,24 @@ def _split_lo_hi_candidates(image: InesImage, facts: dict[int, InstructionFact])
     occupied, interiors, instruction_starts, control_targets = _instruction_sets(image, facts)
     cpu_base = canonical_prg_start(image)
     scan_end = max(0, len(image.prg) - 6)
-    dispatch_references = _dispatch_references(image, facts)
+    pairs = _dispatch_pairs(image, facts)
     referenced_offsets = sorted(offset for offset in _operand_reference_offsets(image, facts) if offset < scan_end)
 
     candidates: list[PointerCandidate] = []
-    for low_offset in referenced_offsets:
-        for high_offset in referenced_offsets:
-            count = high_offset - low_offset
+    for start in referenced_offsets:
+        for second in referenced_offsets:
+            count = second - start
             if count < MIN_ACCEPTED_ENTRIES or count > 0x100:
                 continue
-            end = high_offset + count
-            if end > scan_end or any(offset in occupied for offset in range(low_offset, end)):
+            end = second + count
+            if end > scan_end or any(offset in occupied for offset in range(start, end)):
                 continue
-            low_dispatch = dispatch_references.get(low_offset)
-            high_dispatch = dispatch_references.get(high_offset)
-            dispatch = low_dispatch if low_dispatch == high_dispatch else None
+            low_offset, high_offset = start, second
+            if (second, start) in pairs:
+                if pairs[second, start] != "rts":
+                    continue  # the relocatable emitter requires low bytes first
+                low_offset, high_offset = second, start
+            dispatch = pairs.get((low_offset, high_offset))
             rts = dispatch == "rts"
             targets = tuple(
                 (image.prg[low_offset + index] | (image.prg[high_offset + index] << 8)) + (1 if rts else 0) & 0xFFFF
@@ -495,10 +519,10 @@ def _split_lo_hi_candidates(image: InesImage, facts: dict[int, InstructionFact])
             if any(offset in interiors for offset in target_offsets):
                 contradictions.append("target_inside_instruction")
                 score -= 30
-            if any(low_offset <= offset < end for offset in target_offsets):
+            if any(start <= offset < end for offset in target_offsets):
                 contradictions.append("target_inside_own_table")
                 score -= 30
-            if any(low_offset < target < end for target in control_targets):
+            if any(start < target < end for target in control_targets):
                 contradictions.append("control_target_inside_table")
                 score -= 30
 
@@ -521,9 +545,9 @@ def _split_lo_hi_candidates(image: InesImage, facts: dict[int, InstructionFact])
                 PointerCandidate(
                     candidate_id=(f"PtrTableSplit{'Rts' if rts else ''}_B00_{low_address:04X}_{high_address:04X}"),
                     schema_id=("nes.split_lo_hi.rts_minus_one" if rts else "nes.split_lo_hi"),
-                    physical_start=low_offset,
+                    physical_start=start,
                     physical_end=end,
-                    cpu_start=low_address,
+                    cpu_start=cpu_base + start,
                     status="accepted" if not contradictions else "rejected",
                     score=max(0, min(score, 100)),
                     entries=entries,

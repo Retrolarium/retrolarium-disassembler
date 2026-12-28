@@ -124,6 +124,11 @@ class SnesAnalysisTests(unittest.TestCase):
             after = result.instructions[-1].state_before
             self.assertEqual((after.dbr, after.direct_page), (0x7E, 0xFFFF))
 
+    def test_unresolved_tail_does_not_inherit_the_other_return_width(self):
+        code = bytes.fromhex("18 FB C2 30 20 10 90 A9 12 DB").ljust(16, bytes(1)) + bytes.fromhex("F0 01 60 6C 20 90")
+        result = analyze_snes(image_with_code(code), [(0x9000, CpuState(1, 1, 1, None, 0, 0, 0))])
+        self.assertIn(("ambiguous-width", 0x9007), {(d.kind, d.logical_address) for d in result.diagnostics})
+
     def test_many_independent_joins(self) -> None:
         image = image_with_code(bytes([0xDB]) * 1100)
         seeds = [(pc, CpuState(0, 0, 0, carry, 0, 0, 0)) for pc in range(0x9000, 0x9000 + 1100) for carry in (0, 1)]
