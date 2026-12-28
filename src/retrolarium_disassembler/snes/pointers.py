@@ -152,6 +152,7 @@ def _u16_candidates(
     occupied: set[int],
     interiors: set[int],
     starts: set[int],
+    far_starts: frozenset[int] = frozenset(),
 ) -> list[PointerCandidate]:
     candidates: list[PointerCandidate] = []
     for start in range(0, len(image.data) - MIN_ENTRIES * 2 + 1):
@@ -166,12 +167,16 @@ def _u16_candidates(
             entries: list[PointerEntry] = []
             targets: set[int] = set()
             offset = start
-            while offset + 2 <= len(image.data) and len(entries) < MAX_ENTRIES:
+            while offset + 2 <= len(image.data):
+                # The low word of an adjacent far table can itself be
+                # a valid near pointer, including a repeated handler.
+                if offset in far_starts and len(targets) >= MIN_ENTRIES:
+                    break
                 if offset in occupied or offset + 1 in occupied:
                     break
                 raw = int.from_bytes(image.data[offset : offset + 2], "little")
                 target = bank | raw
-                if target not in starts or target in targets:
+                if target not in starts:
                     break
                 targets.add(target)
                 entries.append(
@@ -183,7 +188,7 @@ def _u16_candidates(
                     )
                 )
                 offset += 2
-            if len(entries) >= MIN_ENTRIES:
+            if len(targets) >= MIN_ENTRIES:
                 candidates.append(
                     _evaluate(
                         "snes.u16le.current-bank",
@@ -216,11 +221,11 @@ def _u24_candidates(
         entries: list[PointerEntry] = []
         targets: set[int] = set()
         offset = start
-        while offset + 3 <= len(image.data) and len(entries) < MAX_ENTRIES:
+        while offset + 3 <= len(image.data):
             if any(item in occupied for item in range(offset, offset + 3)):
                 break
             target = int.from_bytes(image.data[offset : offset + 3], "little")
-            if target not in starts or target in targets:
+            if target not in starts:
                 break
             targets.add(target)
             logical = next(
@@ -229,7 +234,7 @@ def _u24_candidates(
             )
             entries.append(PointerEntry(offset, logical, target, target))
             offset += 3
-        if len(entries) >= MIN_ENTRIES:
+        if len(targets) >= MIN_ENTRIES:
             logical_start = entries[0].logical_address
             candidates.append(
                 _evaluate(
@@ -384,8 +389,10 @@ def detect_pointer_candidates(image: SnesImage, result: AnalysisResult) -> tuple
     occupied, interiors, starts = _instruction_sets(result)
     occupied.update(range(image.header_offset, image.header_offset + 0x40))
     candidates: list[PointerCandidate] = [_vector_candidate(image)]
-    candidates.extend(_u16_candidates(image, occupied, interiors, starts))
-    candidates.extend(_u24_candidates(image, occupied, interiors, starts))
+    far = _u24_candidates(image, occupied, interiors, starts)
+    far_starts = frozenset(c.physical_start for c in far if c.status == "accepted")
+    candidates.extend(_u16_candidates(image, occupied, interiors, starts, far_starts))
+    candidates.extend(far)
     candidates.extend(_relative_candidates(image, occupied, interiors, starts))
     candidates.extend(_split_candidates(image, occupied, interiors, starts))
     unique: dict[tuple[str, int, int], PointerCandidate] = {}

@@ -97,6 +97,37 @@ class SnesAnalysisTests(unittest.TestCase):
         self.assertEqual(2, facts[0x009007].length)
         self.assertEqual("STP", facts[0x009009].mnemonic)
 
+    def test_sep_preserves_each_callers_index_width(self) -> None:
+        code = bytes.fromhex("20 0D 90 A2 01 DB 20 0D 90 A2 02 00 DB E2 20 60")
+        seeds = [(pc, CpuState(0, 0, x, None, 0, 0, 0)) for pc, x in ((0x9000, 1), (0x9006, 0))]
+        result = analyze_snes(image_with_code(code), seeds)
+        self.assertEqual([i.length for i in result.instructions if i.mnemonic == "LDX"], [2, 3])
+
+    def test_nested_and_looping_calls_recompute_widths(self) -> None:
+        for hex_code, pc in (
+            ("18 FB C2 10 E2 20 A9 01 C2 20 20 0F 90 80 F7 E2 20 60", 0x9006),
+            ("18 FB C2 30 20 0A 90 A9 12 DB 20 0E 90 60 E2 20 60", 0x9007),
+        ):
+            result = analyze_snes(image_with_code(bytes.fromhex(hex_code)))
+            self.assertEqual(2, next(i.length for i in result.instructions if i.logical_address == pc))
+            self.assertFalse(any(d.kind == "ambiguous-width" for d in result.diagnostics))
+
+    def test_indirect_call_and_block_move(self) -> None:
+        seed = [(0x9000, CpuState(0, 0, 0, None, 0, 0, 0))]
+        result = analyze_snes(image_with_code(bytes.fromhex("FC 00 91 A9 12 DB")), seed)
+        self.assertIn(("ambiguous-width", 0x9003), {(d.kind, d.logical_address) for d in result.diagnostics})
+        for opcode in ("54", "44"):
+            result = analyze_snes(image_with_code(bytes.fromhex(f"A9 FF 00 {opcode} 7E 04 5B DB")), seed)
+            after = result.instructions[-1].state_before
+            self.assertEqual((after.dbr, after.direct_page), (0x7E, 0xFFFF))
+
+    def test_many_independent_joins(self) -> None:
+        image = image_with_code(bytes([0xDB]) * 1100)
+        seeds = [(pc, CpuState(0, 0, 0, carry, 0, 0, 0)) for pc in range(0x9000, 0x9000 + 1100) for carry in (0, 1)]
+        result = analyze_snes(image, seeds)
+        self.assertEqual(len(result.instructions), 1100)
+        self.assertEqual(len(result.diagnostics), 1100)
+
     def test_mutual_calls_agree_in_both_address_orders(self) -> None:
         widths = []
         for x, y in ((0x9020, 0x9030), (0x9030, 0x9020)):

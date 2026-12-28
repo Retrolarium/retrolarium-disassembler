@@ -8,23 +8,29 @@ import unittest
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "retrolarium-core" / "python"))
 
-from retrolarium_core.snes import (
-    HIROM_HEADER_OFFSET,
-    LOROM_HEADER_OFFSET,
-    cartridge_checksum,
-    parse_snes,
-)
 from retrolarium_disassembler.snes.analysis import analyze_snes
 from retrolarium_disassembler.snes.pointers import (
     accepted_pointer_tables,
     detect_pointer_candidates,
 )
 from retrolarium_disassembler.snes.symbols import generate_symbols
-from helpers import cartridge
 from snes.builders import probe_image
 
 
 class SnesPointerTests(unittest.TestCase):
+    def test_repeated_handlers_and_long_tables(self) -> None:
+        from dataclasses import replace
+        from retrolarium_disassembler.snes.pointers import _u16_candidates, _u24_candidates
+
+        image = probe_image("lorom")
+        for size, detect in ((2, _u16_candidates), (3, _u24_candidates)):
+            for ids in ([0, 0, 1, 2, 3], [0, 1, 2, 0, 3, 4, 5], list(range(70))):
+                targets = [0x9000 + i for i in ids]
+                data = b"".join(pc.to_bytes(size, "little") for pc in targets)
+                sample = replace(image, data=data + bytes(0x2000))
+                found = detect(sample, set(), set(), set(targets))
+                self.assertEqual([e.target for e in found[0].entries], targets)
+
     def test_recovers_all_probe_schemas_in_both_mappings(self) -> None:
         expected = {
             "snes.u16le.current-bank": (0x9029, (0x9000, 0x901B, 0x9024, 0x9027)),

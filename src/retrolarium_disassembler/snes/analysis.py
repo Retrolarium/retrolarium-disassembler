@@ -148,7 +148,7 @@ _CALLEE_CHANGES = {
     "e": {"XCE"},
     "m": {"REP", "SEP", "PLP", "RTI", "XCE"},
     "x": {"REP", "SEP", "PLP", "RTI", "XCE"},
-    "dbr": {"PLB"},
+    "dbr": {"PLB", "MVN", "MVP"},
     "direct_page": {"PLD", "TCD"},
 }
 _RETURNS = {"RTS", "RTL"}
@@ -289,7 +289,9 @@ def _apply_state(mnemonic: str, mode: str, raw: bytes, state: CpuState) -> CpuSt
     elif mnemonic == "TDC":
         result = replace(result, accumulator=result.direct_page)
 
-    if mnemonic == "LDA" and mode == "immM":
+    if mnemonic in {"MVN", "MVP"}:
+        result = replace(result, dbr=raw[1], accumulator=0xFFFF)
+    elif mnemonic == "LDA" and mode == "immM":
         value = int.from_bytes(raw[1:], "little")
         if result.m == 0:
             result = replace(result, accumulator=value)
@@ -414,15 +416,25 @@ def _call_summaries(instructions: dict[int, Instruction]) -> dict[int, dict[str,
     for entry in callees:
         for address in body(entry):
             instruction = instructions[address]
-            changed[entry].update(
-                field for field, mnemonics in _CALLEE_CHANGES.items() if instruction.mnemonic in mnemonics
-            )
+            if instruction.mnemonic in {"REP", "SEP"}:
+                for field, mask in (("m", 0x20), ("x", 0x10)):
+                    if instruction.raw[1] & mask:
+                        changed[entry].add(field)
+            else:
+                changed[entry].update(
+                    field for field, mnemonics in _CALLEE_CHANGES.items() if instruction.mnemonic in mnemonics
+                )
+            if any(flow.kind == "call" and flow.target is None for flow in instruction.flows):
+                changed[entry].update(_CALLEE_CHANGES)
             if instruction.mnemonic in _RETURNS:
                 returns[entry].append(instruction.state_after)
             for flow in instruction.flows:
                 if flow.kind == "call" and flow.target is not None:
                     callers[flow.target].add(entry)
 
+    for entry in callees:
+        if not returns[entry]:
+            changed[entry].update(_CALLEE_CHANGES)
     pending = deque(entry for entry in callees if changed[entry])
     while pending:
         callee = pending.popleft()
@@ -440,6 +452,27 @@ def _call_summaries(instructions: dict[int, Instruction]) -> dict[int, dict[str,
             values = {getattr(state, field) for state in exits}
             summary[field] = values.pop() if len(values) == 1 else None
         summaries[entry] = summary
+    # Collapse simple call/return wrappers in one walk, including very deep
+    # chains. A wrapper with no other instruction has exactly its callee's
+    # effects. Leave cycles to ordinary state propagation.
+    wrappers = {}
+    for entry in callees:
+        first = instructions.get(entry)
+        if not first or first.mnemonic not in {"JSR", "JSL"}:
+            continue
+        target, next_pc = (flow.target for flow in first.flows)
+        last = instructions.get(next_pc)
+        if target is not None and last and last.mnemonic in _RETURNS:
+            wrappers[entry] = target
+    while wrappers:
+        entry = next(iter(wrappers))
+        chain = set()
+        while entry in wrappers:
+            chain.add(entry)
+            entry = wrappers.pop(entry)
+        if entry not in chain:
+            for wrapper in chain:
+                summaries[wrapper] = summaries[entry]
     return summaries
 
 
@@ -448,6 +481,8 @@ def _after_call(state: CpuState, summary: dict[str, int | None] | None) -> CpuSt
     returns it, the rest as it was; the carry and accumulator are the
     callee's to leave."""
     state = replace(state, carry=None, accumulator=None)
+    if summary is None:
+        return replace(state, e=None, m=None, x=None, dbr=None, direct_page=None, pending_bank_push=None)
     if summary:
         state = replace(state, **summary)
         if state.e == 1:
@@ -475,7 +510,10 @@ def analyze_snes(
     # What each called routine returns with, from the last pass; a pass that
     # changes them runs again.
     summaries: dict[int, dict[str, int | None]] = {}
-    for _iteration in range(1024):
+    seen = set()
+    while True:
+        diagnostics.clear()
+        diagnostic_keys.clear()
         states: dict[int, CpuState] = {}
         instructions: dict[int, Instruction] = {}
         queue: deque[tuple[int, CpuState]] = deque(initial)
@@ -494,13 +532,10 @@ def analyze_snes(
                 widened = merged if forced is None else merge_states(forced, merged)
                 if forced != widened:
                     forced_states[address] = widened
-                    diagnose(
-                        "state-conflict",
-                        address,
-                        "control-flow join widened one or more W65C816 context values",
-                    )
+                    # Batch independent joins. A later pass drops instructions
+                    # reached only with provisional operand widths.
                     restart = True
-                    break
+                    continue
                 incoming = widened
             states[address] = incoming
 
@@ -549,24 +584,33 @@ def analyze_snes(
                     callee = next((item.target for item in flows if item.kind == "call"), None)
                     target_state = _after_call(target_state, summaries.get(callee) if callee is not None else None)
                 queue.append((flow.target, target_state))
+        # Resolve calls before replaying joins: the provisional return can
+        # itself have created the conflicting back edge that hides a callee.
+        found = _call_summaries(instructions)
+        if found != summaries:
+            signature = tuple((pc, tuple(sorted(effects.items()))) for pc, effects in sorted(found.items()))
+            if signature in seen:
+                # A call may disappear after a widening. Keep its effects for
+                # any later replay, conservatively joining oscillating fields.
+                for pc, effects in summaries.items():
+                    merged = found.setdefault(pc, {})
+                    for field in effects.keys() | merged.keys():
+                        if field not in effects or field not in merged or effects[field] != merged[field]:
+                            merged[field] = None
+                if found != summaries:
+                    summaries = found
+                    forced_states.clear()
+                    continue
+            else:
+                seen.add(signature)
+                summaries = found
+                forced_states.clear()
+                continue
         if not restart:
-            found = _call_summaries(instructions)
-            # Widened, never narrowed again: the passes settle.
-            merged = {
-                entry: {
-                    field: (
-                        value if field not in summaries.get(entry, {}) else _merge_value(summaries[entry][field], value)
-                    )
-                    for field, value in summary.items()
-                }
-                for entry, summary in found.items()
-            }
-            if merged == summaries:
-                break
-            summaries = merged
-    else:
-        raise SnesAnalysisError("W65C816 state propagation did not converge")
+            break
 
+    for address in forced_states.keys() & states.keys():
+        diagnose("state-conflict", address, "control-flow join widened one or more W65C816 context values")
     return AnalysisResult(
         input_sha256=image.rom_sha256,
         mapping=image.header.map_mode,

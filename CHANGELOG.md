@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Recompute SNES call effects and diagnostics after state changes. Handle large
+  sets of joins, block moves and repeated targets in pointer tables.
+
 ## 0.5.1 — 2026-12-09
 
 - Align the immutable Core dependency with the coordinated Kit and Studio pin,
