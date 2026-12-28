@@ -116,6 +116,9 @@ class SnesAnalysisTests(unittest.TestCase):
         seed = [(0x9000, CpuState(0, 0, 0, None, 0, 0, 0))]
         result = analyze_snes(image_with_code(bytes.fromhex("FC 00 91 A9 12 DB")), seed)
         self.assertIn(("ambiguous-width", 0x9003), {(d.kind, d.logical_address) for d in result.diagnostics})
+        for code in ("E2 20 A9 12", "E2 10 A2 12"):
+            result = analyze_snes(image_with_code(bytes.fromhex(f"FC 00 91 {code} DB")), seed)
+            self.assertEqual(result.instructions[-1].logical_address, 0x9007)
         for opcode in ("54", "44"):
             result = analyze_snes(image_with_code(bytes.fromhex(f"A9 FF 00 {opcode} 7E 04 5B DB")), seed)
             after = result.instructions[-1].state_before

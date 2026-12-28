@@ -248,10 +248,11 @@ def _apply_state(mnemonic: str, mode: str, raw: bytes, state: CpuState) -> CpuSt
             if mask & 0x10:
                 x = 1 if setting else 0
         else:
+            # SEP forces 8-bit width in both modes, even after an unknown call.
             if mask & 0x20:
-                m = None
+                m = 1 if setting else None
             if mask & 0x10:
-                x = None
+                x = 1 if setting else None
         result = replace(result, carry=carry, m=m, x=x)
     elif mnemonic == "XCE":
         new_e = result.carry

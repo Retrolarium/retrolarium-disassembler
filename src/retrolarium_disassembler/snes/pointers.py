@@ -271,7 +271,7 @@ def _relative_candidates(
                 raw = int.from_bytes(image.data[offset : offset + 2], "little")
                 signed = int.from_bytes(image.data[offset : offset + 2], "little", signed=True)
                 target = (logical_start & 0xFF0000) | (((logical_start & 0xFFFF) + signed) & 0xFFFF)
-                if target not in starts or target in targets:
+                if target not in starts:
                     break
                 targets.add(target)
                 entries.append(
@@ -284,7 +284,7 @@ def _relative_candidates(
                     )
                 )
                 offset += 2
-            if len(entries) >= MIN_ENTRIES:
+            if len(targets) >= MIN_ENTRIES:
                 candidates.append(
                     _evaluate(
                         "snes.s16le.table-base",
@@ -327,7 +327,7 @@ def _split_candidates(
                 high_offset = start + count + index
                 bank_offset = start + count * 2 + index
                 target = image.data[low_offset] | image.data[high_offset] << 8 | image.data[bank_offset] << 16
-                if target not in starts or target in targets:
+                if target not in starts:
                     break
                 targets.add(target)
                 logical = next(
@@ -343,7 +343,7 @@ def _split_candidates(
                         component_offsets=(low_offset, high_offset, bank_offset),
                     )
                 )
-            if len(entries) == count:
+            if len(entries) == count and len(targets) >= MIN_ENTRIES:
                 logical_start = entries[0].logical_address
                 candidates.append(
                     _evaluate(

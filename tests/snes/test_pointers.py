@@ -31,6 +31,18 @@ class SnesPointerTests(unittest.TestCase):
                 found = detect(sample, set(), set(), set(targets))
                 self.assertEqual([e.target for e in found[0].entries], targets)
 
+    def test_repeated_relative_and_split_handlers(self) -> None:
+        from dataclasses import replace
+        from retrolarium_disassembler.snes.pointers import _relative_candidates, _split_candidates
+
+        targets = [0x9000, 0x9004, 0x9008, 0x9000, 0x900C]
+        relative = b"".join((n - 0x8000).to_bytes(2, "little") for n in targets)
+        split = bytes((n >> shift) & 255 for shift in (0, 8, 16) for n in targets)
+        for data, detect in ((relative, _relative_candidates), (split, _split_candidates)):
+            image = replace(probe_image("lorom"), data=data + bytes(20))
+            found = detect(image, set(), set(), set(targets))
+            self.assertIn(targets, [[e.target for e in candidate.entries] for candidate in found])
+
     def test_recovers_all_probe_schemas_in_both_mappings(self) -> None:
         expected = {
             "snes.u16le.current-bank": (0x9029, (0x9000, 0x901B, 0x9024, 0x9027)),

@@ -344,7 +344,8 @@ def _evaluate_u16le(
     promotion_evidence = referenced or dispatch is not None or span <= MAX_UNREFERENCED_TARGET_SPAN
     if not promotion_evidence:
         evidence.append("awaiting_reference_or_tighter_target_cluster")
-    accepted = len(entries) >= MIN_ACCEPTED_ENTRIES and not hard_rejection and promotion_evidence
+    minimum = MIN_CANDIDATE_ENTRIES if dispatch is not None else MIN_ACCEPTED_ENTRIES
+    accepted = len(entries) >= minimum and not hard_rejection and promotion_evidence
     status = "accepted" if accepted else "rejected" if hard_rejection else "candidate"
     return PointerCandidate(
         candidate_id=(f"PtrTableRts_B00_{cpu_start:04X}" if rts else f"PtrTable_B00_{cpu_start:04X}"),
@@ -363,7 +364,10 @@ def _evaluate_u16le(
 def _u16le_candidates(image: InesImage, facts: dict[int, InstructionFact]) -> list[PointerCandidate]:
     occupied, interiors, instruction_starts, control_targets = _instruction_sets(image, facts)
     operand_reference_offsets = _operand_reference_offsets(image, facts)
-    dispatch_references = _dispatch_references(image, facts)
+    references = _dispatch_references(image, facts)
+    # A low/high load pair gives one little-endian start. Starting at the
+    # high byte instead can produce a plausible but shifted run of words.
+    dispatch_references = {k: v for k, v in references.items() if references.get(k - 1) != v}
     candidates: list[PointerCandidate] = []
     scan_end = max(0, len(image.prg) - 6)
     cpu_base = canonical_prg_start(image)
@@ -381,10 +385,14 @@ def _u16le_candidates(image: InesImage, facts: dict[int, InstructionFact]) -> li
                 offset += 2
                 continue
             start = offset
-            dispatch = dispatch_references.get(start, dispatch_references.get(start + 1))
+            dispatch = dispatch_references.get(start)
             entries: list[PointerEntry] = []
             while offset + 1 < scan_end:
-                if offset > start and (offset in dispatch_references or offset + 1 in dispatch_references):
+                if offset > start and (
+                    offset in dispatch_references
+                    or offset + 1 in dispatch_references
+                    or (dispatch and offset in operand_reference_offsets)
+                ):
                     break
                 if offset in occupied or offset + 1 in occupied:
                     break
@@ -779,6 +787,7 @@ def pointer_report(image: InesImage, candidates: tuple[PointerCandidate, ...]) -
                 "entry_size": 2,
                 "endianness": "little",
                 "minimum_candidate_entries": MIN_CANDIDATE_ENTRIES,
+                "minimum_dispatch_entries": MIN_CANDIDATE_ENTRIES,
                 "minimum_accepted_entries": MIN_ACCEPTED_ENTRIES,
                 "maximum_accepted_target_span": MAX_ACCEPTED_TARGET_SPAN,
                 "maximum_unreferenced_target_span": MAX_UNREFERENCED_TARGET_SPAN,

@@ -14,7 +14,17 @@ from retrolarium_disassembler.nes.pointers import accepted_code_entry_tables, de
 
 class TrampolineDispatchTests(unittest.TestCase):
     def case(
-        self, *, split=False, vector=0x10, high_store=None, high_index="Y", helper=True, overlap=False, neighbors=False
+        self,
+        *,
+        split=False,
+        vector=0x10,
+        high_store=None,
+        high_index="Y",
+        helper=True,
+        overlap=False,
+        neighbors=False,
+        shifted=False,
+        adjacent=False,
     ):
         rom = bytearray(nrom16_image())
         rows = []
@@ -59,6 +69,11 @@ class TrampolineDispatchTests(unittest.TestCase):
             # The last six words happen to form two monotonic lanes. Their
             # structural score must not displace the whole consumed table.
             table = "50 C3 30 C2 70 C2 10 C2 90 C2 40 C2 A0 C2 80 C2"
+        if shifted:
+            table = "80 D1 90 C3 A0 D2 B0 C4 C0 D3 00 00"
+        if adjacent:
+            table = "10 C2 20 C2 50 C2 00 D0 40 D0 80 D0 C0 D0"
+            emit(0xC090, "B9 06 C1", "LDA", "0xc106,Y")
         payload = bytes.fromhex(table)
         rom[16 + 0x100 : 16 + 0x100 + len(payload)] = payload
         if neighbors:
@@ -81,6 +96,15 @@ class TrampolineDispatchTests(unittest.TestCase):
         self.assertEqual("nes.u16le", table.schema_id)
         self.assertIn("dispatch_reference=jsr_jmp_indirect", table.evidence)
         self.assertEqual([0xC230, 0xC210, 0xC240, 0xC250, 0xC220], [entry.target for entry in table.entries])
+        self.assertEqual({0: (0xC250,)}, dispatch_entry_seeds(image, facts, candidates))
+
+    def test_dispatch_starts_at_the_low_byte(self):
+        _, _, candidates = self.case(shifted=True)
+        tables = accepted_code_entry_tables(candidates)
+        self.assertEqual([(t.cpu_start, len(t.entries)) for t in tables], [(0xC100, 5)])
+
+    def test_three_handlers_before_a_separate_data_reference(self):
+        image, facts, candidates = self.case(adjacent=True)
         self.assertEqual({0: (0xC250,)}, dispatch_entry_seeds(image, facts, candidates))
 
     def test_neighbors_do_not_hide_the_referenced_table(self):
