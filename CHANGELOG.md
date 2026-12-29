@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Keep the selected game profile with a Studio preset so later Kit processes can
+  rebuild it outside the game repository.
+
 - Force fresh ca65 builds, keep mirrored NES branches relative and track bank
   crossings and stack writes in SNES analysis.
 

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from pathlib import Path
 import tempfile
 import unittest
@@ -14,8 +15,33 @@ from helpers import KIT
 if not KIT:
     raise unittest.SkipTest("rldisasm preset needs Retrolarium Kit")
 
+from retrolarium_kit.core import game_profiles  # noqa: E402
 from retrolarium_kit.studio.project import StudioProjectError  # noqa: E402
 from retrolarium_disassembler.preset import create_game_studio_preset  # noqa: E402
+
+
+def write_profile(root: Path, name: str = "Example") -> Path:
+    path = root / "config/game_profile.json"
+    path.parent.mkdir(parents=True)
+    path.write_text(
+        json.dumps(
+            {
+                "schema": "retrolarium.game-profile",
+                "schema_version": 1,
+                "profile_version": 1,
+                "id": "smb1",
+                "name": name,
+                "platform": "nes",
+                "capabilities": [],
+                "resources": [{"id": "tiles", "kind": "tiles", "codec": "raw", "capacity_policy": "fixed"}],
+                "revisions": [
+                    {"id": "ju", "name": "Test", "size": 3, "sha1": "1" * 40, "sha256": "2" * 64, "container": "ines"}
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    return path
 
 
 def inspection(game: str = "smb1") -> dict[str, object]:
@@ -40,17 +66,24 @@ def inspection(game: str = "smb1") -> dict[str, object]:
 
 
 class StudioPresetTests(unittest.TestCase):
+    def setUp(self):
+        for registry in (game_profiles._OPENED, game_profiles._PROFILE_FILES):
+            scoped = patch.dict(registry, clear=True)
+            scoped.start()
+            self.addCleanup(scoped.stop)
+
     def test_creates_solomon_studio_preset(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             rom = root / "solomon.nes"
             rom.write_bytes(b"ROM")
+            write_profile(root)
 
             def disassemble(_rom: Path, staging: Path, _ghidra: Path, **_kwargs: object) -> None:
                 self.assertIsNone(_kwargs["build_container"])
                 (staging / "manifest.json").write_text("{}", encoding="utf-8")
 
-            def extract(_rom: Path, document: Path, *, resource: str | None = None) -> None:
+            def extract(_rom: Path, document: Path, *, resource: str | None = None, custom_profile: Path) -> None:
                 self.assertEqual(
                     {
                         "levels.json": "levels",
@@ -137,6 +170,7 @@ class StudioPresetTests(unittest.TestCase):
             root = Path(temporary)
             rom = root / "game.nes"
             rom.write_bytes(b"ROM")
+            write_profile(root)
             output = root / "studio"
 
             def disassemble(_rom: Path, staging: Path, _ghidra: Path, **_kwargs: object) -> None:
@@ -168,9 +202,16 @@ class StudioPresetTests(unittest.TestCase):
                 patch("retrolarium_disassembler.preset.verify_studio_project", return_value=verified) as verify_mock,
                 patch("retrolarium_disassembler.preset.load_studio_project", return_value={"workspace": {"tabs": []}}),
             ):
-                result = create_game_studio_preset(rom, output, ghidra_home=root / "ghidra")
+                chosen = write_profile(root / "selected", "Explicit")
+                result = create_game_studio_preset(
+                    rom, output, ghidra_home=root / "ghidra", repository=root / "selected"
+                )
 
             project = output / "smb1-ju.rlj"
+            self.assertEqual(chosen.read_bytes(), (output / "config/game_profile.json").read_bytes())
+            with patch.dict(game_profiles._OPENED, clear=True):
+                self.assertTrue(game_profiles.discover_profiles(project))
+                self.assertEqual("Explicit", game_profiles.game_profiles().get("smb1").name)
             self.assertTrue(project.is_file())
             self.assertEqual("ready", result["status"])
             self.assertEqual(str(project.resolve()), result["project_file"])
@@ -186,6 +227,7 @@ class StudioPresetTests(unittest.TestCase):
             root = Path(temporary)
             rom = root / "castle-excellent.nes"
             rom.write_bytes(b"ROM")
+            write_profile(root)
             output = root / "studio"
 
             def disassemble(_rom: Path, staging: Path, _ghidra: Path, **_kwargs: object) -> None:
@@ -193,7 +235,7 @@ class StudioPresetTests(unittest.TestCase):
 
             extracted: list[tuple[str, str | None]] = []
 
-            def extract(_rom: Path, document: Path, *, resource: str | None = None) -> None:
+            def extract(_rom: Path, document: Path, *, resource: str | None = None, custom_profile: Path) -> None:
                 document.parent.mkdir(parents=True, exist_ok=True)
                 document.write_text("{}", encoding="utf-8")
                 extracted.append((document.name, resource))
@@ -253,6 +295,7 @@ class StudioPresetTests(unittest.TestCase):
             root = Path(temporary)
             rom = root / "castle-excellent.nes"
             rom.write_bytes(b"ROM")
+            write_profile(root)
             legacy = root / "old-levels.json"
             legacy.write_text(
                 '{"schema": "retrolarium.castle-excellent-levels", "legacy": "edited rooms"}\n',
@@ -263,7 +306,7 @@ class StudioPresetTests(unittest.TestCase):
             def disassemble(_rom: Path, staging: Path, _ghidra: Path, **_kwargs: object) -> None:
                 (staging / "manifest.json").write_text("{}", encoding="utf-8")
 
-            def extract(_rom: Path, document: Path, *, resource: str | None = None) -> None:
+            def extract(_rom: Path, document: Path, *, resource: str | None = None, custom_profile: Path) -> None:
                 self.assertEqual(
                     {"graphics.json": "resource-bundle", "demo.json": "title-demo", "screens.json": "screens"}[
                         document.name
@@ -295,7 +338,9 @@ class StudioPresetTests(unittest.TestCase):
                     build=False,
                     legacy_castle_excellent_levels=legacy,
                 )
-            validate.assert_called_once_with(rom.resolve(), legacy.resolve())
+            validate.assert_called_once_with(
+                rom.resolve(), legacy.resolve(), custom_profile=root.resolve() / "config/game_profile.json"
+            )
             self.assertEqual(3, extract_mock.call_count)
             self.assertEqual(legacy.read_bytes(), (output / "documents/levels.json").read_bytes())
             self.assertEqual("ready", result["status"])
@@ -316,6 +361,7 @@ class StudioPresetTests(unittest.TestCase):
             root = Path(temporary)
             rom = root / "game.nes"
             rom.write_bytes(b"ROM")
+            write_profile(root)
             output = root / "studio"
 
             def fail(_rom: Path, staging: Path, _ghidra: Path, **_kwargs: object) -> None:
@@ -337,6 +383,7 @@ class StudioPresetTests(unittest.TestCase):
             root = Path(temporary)
             rom = root / "game.nes"
             rom.write_bytes(b"ROM")
+            write_profile(root)
             output = root / "studio"
 
             def disassemble(_rom: Path, staging: Path, _ghidra: Path, **_kwargs: object) -> None:
@@ -373,6 +420,7 @@ class StudioPresetTests(unittest.TestCase):
             root = Path(temporary)
             rom = root / "game.nes"
             rom.write_bytes(b"ROM")
+            write_profile(root)
             existing = root / "existing"
             existing.mkdir()
             with self.assertRaisesRegex(StudioProjectError, "already exists"):

@@ -8,6 +8,7 @@ works without the kit installed.
 
 from __future__ import annotations
 
+from functools import partial
 import importlib.util
 import json
 import os
@@ -40,7 +41,7 @@ def _find_kit() -> None:
 
 _find_kit()
 
-from retrolarium_kit.core.game_profiles import discover_profiles, repository_profile  # noqa: E402
+from retrolarium_kit.core.game_profiles import PROFILE_PATH, repository_profile  # noqa: E402
 from retrolarium_kit.games.catalog import extract_game, inspect_game, validate_game  # noqa: E402
 from retrolarium_kit.studio.create import create_studio_project  # noqa: E402
 from retrolarium_kit.studio.project import (  # noqa: E402
@@ -83,12 +84,17 @@ def create_game_studio_preset(
     output = output_directory.resolve()
     if output.exists():
         raise StudioProjectError(f"Studio output directory already exists; choose a new directory: {output}")
-    if repository is not None and repository_profile(repository.resolve()) is None:
+    if repository is None:
+        repository = next((base for base in rom.parents if (base / PROFILE_PATH).is_file()), None)
+        if repository is None:
+            raise StudioProjectError("No game profile near the ROM. Specify --repository.")
+    repository = repository.resolve()
+    if repository_profile(repository) is None:
         raise StudioProjectError(f"{repository} keeps no game profile (config/game_profile.json)")
-    discover_profiles(rom)
+    profile = repository / PROFILE_PATH
     output.parent.mkdir(parents=True, exist_ok=True)
 
-    inspection = inspect_game(rom)
+    inspection = inspect_game(rom, custom_profile=profile)
     game = str(inspection["game"])
     if game not in SUPPORTED_PRESETS:
         raise StudioProjectError(
@@ -117,7 +123,7 @@ def create_game_studio_preset(
             raise StudioProjectError(
                 "legacy Castle Excellent levels document must use retrolarium.castle-excellent-levels"
             )
-        validation = validate_game(rom, legacy_castle_excellent_levels)
+        validation = validate_game(rom, legacy_castle_excellent_levels, custom_profile=profile)
         if validation["status"] != "valid":
             raise StudioProjectError("legacy Castle Excellent levels document is not valid")
     profile_version = int(inspection["profile_version"])
@@ -128,6 +134,11 @@ def create_game_studio_preset(
     staging = Path(tempfile.mkdtemp(prefix=f".{output.name}.rlj-stage-", dir=output.parent))
     published = False
     try:
+        # A separate Kit process discovers the profile from the published project.
+        local_profile = staging / PROFILE_PATH
+        local_profile.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(profile, local_profile)
+        extract = partial(extract_game, custom_profile=local_profile)
         disassemble_nes(
             rom,
             staging,
@@ -140,14 +151,14 @@ def create_game_studio_preset(
                 staging / "documents" / "graphics.json",
             )
             if legacy_castle_excellent_levels is None:
-                extract_game(rom, resource_documents[0], resource="levels")
+                extract(rom, resource_documents[0], resource="levels")
             else:
                 resource_documents[0].parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(legacy_castle_excellent_levels, resource_documents[0])
-            extract_game(rom, resource_documents[1], resource="resource-bundle")
+            extract(rom, resource_documents[1], resource="resource-bundle")
             resource_documents += (staging / "documents" / "demo.json", staging / "documents" / "screens.json")
-            extract_game(rom, resource_documents[2], resource="title-demo")
-            extract_game(rom, resource_documents[3], resource="screens")
+            extract(rom, resource_documents[2], resource="title-demo")
+            extract(rom, resource_documents[3], resource="screens")
         elif game == "solomons-key":
             resource_documents = (
                 staging / "documents" / "levels.json",
@@ -158,20 +169,20 @@ def create_game_studio_preset(
                 staging / "documents" / "text.json",
                 staging / "documents" / "graphics.json",
             )
-            extract_game(rom, resource_documents[0], resource="levels")
-            extract_game(rom, resource_documents[1], resource="room-art")
-            extract_game(rom, resource_documents[2], resource="animations")
-            extract_game(rom, resource_documents[3], resource="audio")
-            extract_game(rom, resource_documents[4], resource="presentation")
-            extract_game(rom, resource_documents[5], resource="text")
-            extract_game(rom, resource_documents[6], resource="resource-bundle")
+            extract(rom, resource_documents[0], resource="levels")
+            extract(rom, resource_documents[1], resource="room-art")
+            extract(rom, resource_documents[2], resource="animations")
+            extract(rom, resource_documents[3], resource="audio")
+            extract(rom, resource_documents[4], resource="presentation")
+            extract(rom, resource_documents[5], resource="text")
+            extract(rom, resource_documents[6], resource="resource-bundle")
         elif game == "smb1" and revision == "ju":
             resource_documents = (
                 staging / "documents" / "resources.json",
                 staging / "documents" / "demo.json",
             )
-            extract_game(rom, resource_documents[0])
-            extract_game(rom, resource_documents[1], resource="demo")
+            extract(rom, resource_documents[0])
+            extract(rom, resource_documents[1], resource="demo")
         elif game == "doraemon":
             resource_documents = (
                 staging / "documents" / "resources.json",
@@ -179,20 +190,20 @@ def create_game_studio_preset(
                 staging / "documents" / "music.json",
                 staging / "documents" / "demo.json",
             )
-            extract_game(rom, resource_documents[0])
-            extract_game(rom, resource_documents[1], resource="text")
-            extract_game(rom, resource_documents[2], resource="music")
-            extract_game(rom, resource_documents[3], resource="demo")
+            extract(rom, resource_documents[0])
+            extract(rom, resource_documents[1], resource="text")
+            extract(rom, resource_documents[2], resource="music")
+            extract(rom, resource_documents[3], resource="demo")
         elif game == "pacman":
             resource_documents = (
                 staging / "documents" / "resources.json",
                 staging / "documents" / "demo.json",
             )
-            extract_game(rom, resource_documents[0])
-            extract_game(rom, resource_documents[1], resource="attract-demo")
+            extract(rom, resource_documents[0])
+            extract(rom, resource_documents[1], resource="attract-demo")
         else:
             resource_documents = (staging / "documents" / "resources.json",)
-            extract_game(rom, resource_documents[0])
+            extract(rom, resource_documents[0])
         staged_project = staging / project_filename
         create_studio_project(
             staging / "manifest.json",
