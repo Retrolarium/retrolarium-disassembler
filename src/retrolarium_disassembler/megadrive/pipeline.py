@@ -1313,7 +1313,6 @@ def emit_analyzed_megadrive(
         or not isinstance(analysis.get("input"), dict)
         or not isinstance(analysis.get("programs"), list)
         or not all(isinstance(item, dict) for item in analysis["programs"])
-        or not any(p.get("cpu_id") == "m68k" and isinstance(p.get("instructions"), str) for p in analysis["programs"])
     ):
         raise MegaDriveEmitError("Incomplete cached analysis. Run analysis again.")
     if (
@@ -1338,9 +1337,16 @@ def emit_analyzed_megadrive(
                 check(key.removesuffix("_sha256"), record[key.removesuffix("_sha256")], value)
             elif isinstance(value, dict) and isinstance(value.get("path"), str) and "sha256" in value:
                 check(key, value["path"], value["sha256"])
+
+    m68k_program = next((program for program in analysis["programs"] if program.get("cpu_id") == "m68k"), None)
+    if (
+        m68k_program is None
+        or not isinstance(m68k_program.get("instructions"), str)
+        or not m68k_program["instructions"].strip()
+    ):
+        raise MegaDriveEmitError("Incomplete cached analysis. Run analysis again.")
     m68k_facts = load_megadrive_ghidra_facts(analysis_root / "m68k" / "instructions.tsv", image)
     abstract_analysis = json.loads((analysis_root / "m68k" / "abstract-analysis.json").read_text(encoding="utf-8"))
-    m68k_program = next(program for program in analysis["programs"] if program.get("cpu_id") == "m68k")
     analysed_instructions = json.loads((analysis_root / m68k_program["instructions"]).read_text(encoding="utf-8"))
     m68k_facts = _trusted_emit_facts(
         image,

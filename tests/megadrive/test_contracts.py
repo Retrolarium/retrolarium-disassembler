@@ -295,6 +295,9 @@ class MegaDriveDisassemblyMetadataTests(unittest.TestCase):
                     with self.assertRaisesRegex(MegaDriveEmitError, expected):
                         pipeline.emit_analyzed_megadrive(rom, root / "out")
                     record["input"]["sha256"] = digest(data)
+                artifact.write_bytes(b"original")
+                with self.assertRaisesRegex(MegaDriveEmitError, "Incomplete cached analysis"):
+                    pipeline.emit_analyzed_megadrive(rom, root / "out")
                 emit.assert_not_called()
 
     def _disassemble(self, root: Path, *, build_container: str | None, invalid: Exception | None = None):

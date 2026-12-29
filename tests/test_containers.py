@@ -96,9 +96,9 @@ class RunContainerBuildTests(unittest.TestCase):
             project = Path(directory) / "a,b c"
             project.mkdir()
             nes = self.pipeline_command(build_in_container, project, "nes-image", PipelineError)
-            self.assertEqual(["nes-image", "make", "all"], nes[-3:])
+            self.assertEqual(["nes-image", "make", "-B", "all"], nes[-4:])
             snes = self.pipeline_command(build_snes_in_container, project, "snes-image", SnesPipelineError)
-            self.assertEqual(["snes-image", "make", "all"], snes[-3:])
+            self.assertEqual(["snes-image", "make", "-B", "all"], snes[-4:])
             megadrive = self.pipeline_command(_build_emitted_project, project, "md-image", MegaDriveEmitError)
             self.assertEqual(["md-image", "sh", "-c"], megadrive[-4:-1])
 

@@ -31,6 +31,7 @@ class OpcodeAuditTests(unittest.TestCase):
                     {
                         "input": {"sha256": hashlib.sha256(data).hexdigest()},
                         "assets": {"items": []},
+                        "pointers": {"path": "analysis/emitted-pointers.json"},
                     }
                 ),
                 encoding="utf-8",
@@ -61,7 +62,7 @@ class OpcodeAuditTests(unittest.TestCase):
             (analysis / "m68k/abstract-analysis.json").write_text(
                 json.dumps({"decoder_seed_addresses": [0x200]}), encoding="utf-8"
             )
-            (analysis / "pointers.json").write_text(json.dumps({"candidates": []}), encoding="utf-8")
+            (analysis / "emitted-pointers.json").write_text(json.dumps({"candidates": []}), encoding="utf-8")
             layout = root / "layout.json"
             layout.write_text(
                 json.dumps({"modules": [{"file": "example.s", "subsystem": "example", "start": "200", "end": "20A"}]}),
