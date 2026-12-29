@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 
-from retrolarium_core.snes import SnesImage, snes_to_rom_offset
+from retrolarium_core.snes import SnesImage, rom_offset_to_snes, snes_to_rom_offset
 from retrolarium_disassembler.snes.analysis import AnalysisResult, Instruction
 from retrolarium_disassembler.snes.pointers import PointerCandidate
 from retrolarium_disassembler.snes.symbols import TechnicalSymbol
@@ -201,13 +201,6 @@ def _header_lines(
     return lines
 
 
-def _memory_start(image: SnesImage, bank: int) -> int:
-    if image.header.map_mode == "lorom":
-        logical_bank = bank if bank not in {0x7E, 0x7F} else bank | 0x80
-        return (logical_bank << 16) | 0x8000
-    return bank << 16
-
-
 def _write_linker(path: Path, image: SnesImage, bank_size: int) -> None:
     bank_count = -(-len(image.data) // bank_size)
     memory: list[str] = []
@@ -218,7 +211,7 @@ def _write_linker(path: Path, image: SnesImage, bank_size: int) -> None:
     for bank in range(bank_count):
         name = f"BANK{bank:02X}"
         memory.append(
-            f"    {name}: start = ${_memory_start(image, bank):06X}, "
+            f"    {name}: start = ${rom_offset_to_snes(image, bank * bank_size):06X}, "
             f"size = ${min(bank_size, len(image.data) - bank * bank_size):X}, file = %O, fill = no;"
         )
         segments.append(f"    {name}: load = {name}, type = ro;")
@@ -271,13 +264,18 @@ def emit_project(
 
     instructions: dict[int, Instruction] = {}
     diagnostics: list[str] = []
+    ambiguous: set[int] = set()
     for instruction in analysis.instructions:
         previous = instructions.get(instruction.physical_offset)
         if previous is None:
             instructions[instruction.physical_offset] = instruction
         elif previous.raw != instruction.raw:
-            diagnostics.append(f"logical aliases disagree at ROM ${instruction.physical_offset:06X}")
-            instructions.pop(instruction.physical_offset, None)
+            offset = instruction.physical_offset
+            if offset not in ambiguous:
+                diagnostics.append(f"logical aliases disagree at ROM ${offset:06X}")
+            # Retain the first decode as a witness. A later alias cannot
+            # reclaim these bytes, including the longer operand's tail.
+            ambiguous.update(range(offset, offset + max(previous.length, instruction.length)))
 
     bank_size = 0x8000 if image.header.map_mode == "lorom" else 0x10000
     pointers: dict[int, PointerCandidate] = {}
@@ -316,14 +314,14 @@ def emit_project(
         ):
             diagnostics.append(f"instruction at ROM ${offset:06X} crosses banks: kept as bytes")
             del instructions[offset]
-        elif any(owners[item] > 1 for item in byte_range):
+        elif any(item in ambiguous or owners[item] > 1 for item in byte_range):
             diagnostics.append(f"instructions overlap at ROM ${offset:06X}: kept as bytes")
             del instructions[offset]
         elif any(header_start <= item < header_end for item in byte_range):
             diagnostics.append(f"instruction at ROM ${offset:06X} runs into the internal header: kept as bytes")
             del instructions[offset]
     instruction_offsets = set(instructions)
-    claims: set[int] = set(range(header_start, header_end))
+    claims: set[int] = set(range(header_start, header_end)) | ambiguous
     for instruction in instructions.values():
         claims.update(range(instruction.physical_offset, instruction.physical_offset + instruction.length))
     for start in sorted(pointers):

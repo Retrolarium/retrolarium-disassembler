@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Link HiROM segments at canonical CPU addresses and keep conflicting
+  instruction aliases as raw bytes.
+
 - Require an ordered Z80 copy loop before using a Mega Drive caller's byte
   count.
 

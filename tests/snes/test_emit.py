@@ -76,6 +76,33 @@ class SnesEmitTests(unittest.TestCase):
                 self.assertTrue((root / "linker.cfg").is_file())
                 self.assertTrue((root / "Makefile").is_file())
 
+    def test_conflicting_hirom_aliases_stay_raw_in_every_order(self):
+        from dataclasses import replace
+        from retrolarium_disassembler.snes.analysis import CpuState
+
+        image = probe_image("hirom")
+        data = bytearray(image.data)
+        data[0x9000:0x9004] = bytes.fromhex("A9 00 EA 6B")
+        image = replace(image, data=bytes(data))
+        entries = [
+            (address, CpuState(0, width, 1, None, address >> 16, None, None))
+            for address, width in ((0x009000, 1), (0x409000, 0), (0x809000, 1))
+        ]
+        analysis = analyze_snes(image, entries)
+        self.assertEqual([2, 3, 2], [i.length for i in analysis.instructions if i.physical_offset == 0x9000])
+        for order in (
+            analysis.instructions,
+            analysis.instructions[::-1],
+            analysis.instructions[1:] + analysis.instructions[:1],
+        ):
+            with tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                result = emit_project(root, image, replace(analysis, instructions=order), (), ())
+                source = (root / result.bank_units[0]).read_text(encoding="utf-8")
+                self.assertNotIn("__Rom_009000:", source)
+                self.assertNotIn("__Rom_009002:", source)
+                self.assertIn("__Rom_009003:", source)
+
     def test_far_table_spanning_hirom_banks_is_emitted_once(self) -> None:
         from retrolarium_core.snes import parse_snes
 
@@ -106,6 +133,8 @@ class SnesEmitTests(unittest.TestCase):
             self.assertEqual(2, len(result.bank_units))
             linker = (root / "linker.cfg").read_text(encoding="utf-8")
             self.assertIn("size = $8000", linker)
+            self.assertIn("BANK00: start = $C00000", linker)
+            self.assertIn("BANK01: start = $C10000", linker)
 
 
 if __name__ == "__main__":
