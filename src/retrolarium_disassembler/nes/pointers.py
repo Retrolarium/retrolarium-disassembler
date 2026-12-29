@@ -191,6 +191,8 @@ def _dispatch_pairs(image: InesImage, facts: dict[int, InstructionFact]) -> dict
         if not rts and not (len(end.raw) == 3 and end.raw[0] == 0x6C):
             continue
         vector = int.from_bytes(end.raw[1:], "little")
+        if not rts and vector >= 0x800:
+            continue
         high = (vector & 0xFF00) | ((vector + 1) & 0xFF)
         sources = {}
         next_offset = end.physical_offset

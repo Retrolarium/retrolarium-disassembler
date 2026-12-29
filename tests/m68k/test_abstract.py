@@ -640,7 +640,7 @@ class M68kAbstractTests(unittest.TestCase):
         for op, args in (("SUBQ.W", "#1|(0xffff8000).w"), ("NEG.B", "(A0)"), ("BSET", "#1|(A0)"), ("MOVE", "D0|CCR")):
             self.assertEqual(transfer_instruction(fact(0x202, op, args), state).flag("z"), TruthValue.UNKNOWN)
 
-    def test_known_branch_outcome_keeps_both_cfg_successors(self) -> None:
+    def test_known_branch_outcome_excludes_unreachable_successor(self) -> None:
         image = parse_megadrive(cartridge(size=0x500))
         move = replace(
             fact(0x200, "MOVEQ", "0x0|D0"),
@@ -666,7 +666,7 @@ class M68kAbstractTests(unittest.TestCase):
             image, {item.physical_offset: item for item in (move, branch, fallthrough, target)}
         )
 
-        self.assertIn(0x204, result.reached_addresses)
+        self.assertNotIn(0x204, result.reached_addresses)
         self.assertIn(0x208, result.reached_addresses)
         self.assertEqual(TruthValue.TRUE, result.branch_decisions[0].outcome)
 

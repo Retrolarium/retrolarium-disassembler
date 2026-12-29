@@ -788,7 +788,7 @@ class _Emulator:
         register = (opcode >> 9) & 7
         opmode = (opcode >> 6) & 7
         if opmode in (3, 7):
-            size = 2 if opmode == 3 else 4
+            size = 2 if opmode == 3 or group in (8, 0xC) else 4
             operand, ext = self.ea(state, ext, mode, reg, size)
             value = self.get(state, operand, size)
             if group in (9, 0xD, 0xB):

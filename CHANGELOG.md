@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Keep NES analysis separate from projects, preserve mirrored SNES bytes and
+  discard unsupported register and branch assumptions in static analysis.
+
 - Bound dispatch tables by their handlers, track DBF writes and condition flags,
   and resolve Z80 symbols across copy fragments. Reject unsupported nonzero Mega
   Drive origins before analysis or emission and respect disabled preset builds.

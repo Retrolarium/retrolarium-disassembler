@@ -98,8 +98,7 @@ def guard_output(rom: Path, output: Path, replace: bool) -> None:
     """Refuse a run that would write over its own input ROM, or over sources
     of an earlier run edited since (--replace overwrites them).
 
-    The analyze commands are not guarded: they write analysis artifacts only
-    (nes analyze its own manifest.json), so they get a folder of their own."""
+    NES analysis checks ownership of its own manifest before writing."""
     rom = rom.resolve()
     output = output.resolve()
     if rom.is_relative_to(output) and rom.parent != output:

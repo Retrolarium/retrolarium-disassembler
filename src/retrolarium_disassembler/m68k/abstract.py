@@ -1480,6 +1480,13 @@ def transfer_instruction(fact: InstructionFact, state: AbstractState) -> Abstrac
     """Apply register, selected memory, and condition-code effects."""
     mnemonic = fact.mnemonic.upper()
     operands = fact.operands.split("|") if fact.operands else []
+    if mnemonic.split(".")[0] in {"LINK", "UNLK"} and operands:
+        frame = _register_name(operands[0])
+        if frame:
+            state = state.with_register(frame, AbstractValue.unknown())
+        if mnemonic.startswith("LINK"):
+            state = state.without_memory()
+        return state.with_register("a7", AbstractValue.unknown())
     state = _invalidate_written_memory(fact, operands, state)
     state = _transfer_values(fact, mnemonic, operands, state)
     # (An)+ and -(An) change the address register whatever the operation.
@@ -1858,6 +1865,10 @@ def interpret_known_cfg(
                     outcome=TruthValue.UNKNOWN,
                 )
             branch_decisions[fact.cpu_address] = decision
+            if decision.outcome == TruthValue.TRUE:
+                successors = (decision.target_address,)
+            elif decision.outcome == TruthValue.FALSE:
+                successors = (decision.fallthrough_address,)
         if was_unresolved:
             unresolved.add(address)
         for edge in indirect_edges:

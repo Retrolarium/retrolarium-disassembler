@@ -101,19 +101,25 @@ def _writes_register(fact: InstructionFact, register: str) -> bool:
     return destination is not None and destination.rstrip("BWL") == register
 
 
-def _changes_address_register(fact: InstructionFact, register: str) -> bool:
+def _may_change_register(fact: InstructionFact, register: str) -> bool:
     """Whether the instruction may leave another address in `register`: a
     write, an auto-increment or decrement, or a call (which may do either)."""
     if _writes_register(fact, register):
         return True
-    if fact.mnemonic in {"JSR", "BSR", "BSR.S", "BSR.W", "TRAP"} or fact.mnemonic.startswith("BSR"):
+    op = fact.mnemonic.upper().split(".")[0]
+    if "CALL" in fact.flow_type.upper() or op in {"JSR", "BSR", "TRAP", "MOVEM"}:
+        return True
+    if op in {"EXG", "LINK", "UNLK"} or op.startswith("DB"):
+        if register in fact.operands.upper():
+            return True
+    if op in {"LINK", "UNLK"} and register == "A7":
         return True
     operands = fact.operands.upper()
     return f"({register})+" in operands or f"-({register})" in operands
 
 
 def _nearest_write(prior: list[InstructionFact], register: str) -> InstructionFact | None:
-    return next((fact for fact in reversed(prior) if _writes_register(fact, register)), None)
+    return next((fact for fact in reversed(prior) if _may_change_register(fact, register)), None)
 
 
 Z80_IM1_VECTOR = 0x38
@@ -257,7 +263,7 @@ def _end_minus_source_count(
         return None
     end_register = move_match.group(1).upper()
     for previous in reversed(ordered[max(0, index - 8) : index - 2]):
-        if _destination_register(previous) == end_register:
+        if _may_change_register(previous, end_register):
             if previous.mnemonic != "LEA":
                 return None
             end = _source_address(image, previous)
@@ -307,7 +313,7 @@ def detect_z80_copies(image: MegaDriveImage, facts: dict[int, InstructionFact]) 
         source_open = target_open = True
         for previous in reversed(ordered[max(0, index - 10) : index]):
             destination = _destination_register(previous)
-            if source_open and _changes_address_register(previous, source_register):
+            if source_open and _may_change_register(previous, source_register):
                 source_open = False
                 if (
                     previous.mnemonic == "LEA"
@@ -315,7 +321,7 @@ def detect_z80_copies(image: MegaDriveImage, facts: dict[int, InstructionFact]) 
                     and _source_address(image, previous) is not None
                 ):
                     source_fact = previous
-            if target_open and _changes_address_register(previous, target_register):
+            if target_open and _may_change_register(previous, target_register):
                 target_open = False
                 if (
                     previous.mnemonic == "LEA"
@@ -325,7 +331,7 @@ def detect_z80_copies(image: MegaDriveImage, facts: dict[int, InstructionFact]) 
                     target_fact = previous
             # Only the nearest write to the DBF counter register counts;
             # intervening hardware writes such as bus requests are ignored.
-            if count_fact is None and _writes_register(previous, count_register):
+            if count_fact is None and _may_change_register(previous, count_register):
                 count_fact = previous
             if source_fact and target_fact and count_fact:
                 break

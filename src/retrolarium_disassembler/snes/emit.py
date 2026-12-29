@@ -305,7 +305,14 @@ def emit_project(
     for offset in sorted(instructions):
         instruction = instructions[offset]
         byte_range = range(offset, offset + instruction.length)
-        if offset // bank_size != (offset + instruction.length - 1) // bank_size:
+        if (
+            offset + instruction.length > len(image.data)
+            or offset // bank_size != (offset + instruction.length - 1) // bank_size
+            or any(
+                snes_to_rom_offset(image, instruction.logical_address + step) != offset + step
+                for step in range(1, instruction.length)
+            )
+        ):
             diagnostics.append(f"instruction at ROM ${offset:06X} crosses banks: kept as bytes")
             del instructions[offset]
         elif any(owners[item] > 1 for item in byte_range):

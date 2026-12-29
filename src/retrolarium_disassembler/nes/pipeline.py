@@ -326,6 +326,16 @@ def analyze_mapper_banks(
     ghidra_home: Path,
 ) -> dict[str, object]:
     """Analyze every canonical PRG projection in an isolated Ghidra Program."""
+    target = output / "manifest.json"
+    if (output / "retrolarium-project.json").exists():
+        raise PipelineError("choose a separate analysis directory outside the disassembly project")
+    if target.exists():
+        try:
+            old = json.loads(target.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            raise PipelineError(f"cannot identify the existing manifest in {output}") from exc
+        if not isinstance(old, dict) or old.get("schema") != "retrolarium.nes.analysis" or "operations" in old:
+            raise PipelineError(f"refusing to overwrite an existing project in {output}")
     rom = rom.resolve()
     output = output.resolve()
     image = load_ines(rom)

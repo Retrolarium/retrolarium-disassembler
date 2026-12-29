@@ -226,7 +226,7 @@ def _relative_target(address: int, raw: bytes, width: int) -> int:
 
 def _apply_state(mnemonic: str, mode: str, raw: bytes, state: CpuState) -> CpuState:
     result = replace(state, pbr=state.pbr)
-    if mnemonic not in {"PHK", "PHB", "PLB"} and mnemonic in _STACK_CHANGERS:
+    if mnemonic not in {"PHK", "PHB", "PLB"} and (mnemonic in _STACK_CHANGERS or mnemonic in {"TXS", "TCS", "XCE"}):
         result = replace(result, pending_bank_push=None)
     if mnemonic == "CLC":
         result = replace(result, carry=0)
