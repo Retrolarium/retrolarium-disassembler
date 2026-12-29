@@ -24,7 +24,9 @@ def exhaustive_relative(image, facts, policy):
     for start in range(0x200, max(0x200, len(image.data) - 5), 2):
         entries = []
         offset = start
-        while offset + 2 <= len(image.data) and len(entries) < pointers.MAX_ENTRIES:
+        # Read one more valid entry to distinguish a complete window from
+        # a partial table without using the indexed scanner's lookahead.
+        while offset + 2 <= len(image.data) and len(entries) <= pointers.MAX_ENTRIES:
             if offset in occupied or offset + 1 in occupied:
                 break
             if entries and image.header.rom_start + offset in references:
@@ -38,9 +40,22 @@ def exhaustive_relative(image, facts, policy):
             offset += 2
         if len(entries) >= pointers.MIN_ENTRIES:
             candidate = pointers._evaluate(
-                image, f"megadrive.s16be.target-{policy}", tuple(entries), 2, interiors, starts, references, indexed
+                image,
+                f"megadrive.s16be.target-{policy}",
+                tuple(entries[: pointers.MAX_ENTRIES]),
+                2,
+                interiors,
+                starts,
+                references,
+                indexed,
             )
             if candidate is not None:
+                if len(entries) > pointers.MAX_ENTRIES:
+                    candidate = replace(
+                        candidate,
+                        status="candidate" if candidate.status == "accepted" else candidate.status,
+                        evidence=(*candidate.evidence, "scan_limit_reached_partial_range"),
+                    )
                 result.append(candidate)
     return result
 
@@ -78,6 +93,18 @@ class RelativePointerScanEquivalenceTests(unittest.TestCase):
         overlapping = [item for item in entry_tables if 0x330 <= item.physical_start < 0x338]
         self.assertEqual([0x330, 0x332, 0x334, 0x336], [item.physical_start for item in overlapping])
         self.assertEqual(64, len(overlapping[0].entries))
+
+    def test_scan_limit_distinguishes_complete_and_partial_tables(self):
+        for count in (64, 65):
+            image, facts = fixture([0x200] * count, targets=tuple(range(0x500, 0x582, 2)), references=(0x300,))
+            self.assert_same(image, facts)
+            for policy in ("table_base", "entry_address"):
+                with self.subTest(count=count, policy=policy):
+                    tables = pointers._relative_candidates(image, facts, policy)
+                    table = next(x for x in tables if x.physical_start == 0x300)
+                    self.assertEqual(64, len(table.entries))
+                    self.assertEqual("accepted" if count == 64 else "candidate", table.status)
+                    self.assertEqual(count == 65, "scan_limit_reached_partial_range" in table.evidence)
 
     def test_references_split_tables_but_odd_references_do_not(self):
         image, facts = fixture([0x200, 0x20E, 0x21C, 0x22A] * 2, references=(0x300, 0x305, 0x308))
@@ -126,11 +153,14 @@ class RelativePointerScanEquivalenceTests(unittest.TestCase):
         )
         self.assert_same(image, facts)
 
-    def test_referenced_data_table_survives_without_nearby_code(self):
+    def test_indexed_words_remain_candidates_without_proven_address_use(self):
         image, facts = fixture([8, 10, 12, 14], table=0x9000, targets=(), references=(0x9000,), size=0xA000)
         self.assert_same(image, facts)
         tables = pointers._relative_candidates(image, facts, "table_base")
-        self.assertEqual("accepted", next(x for x in tables if x.physical_start == 0x9000).status)
+        table = next(x for x in tables if x.physical_start == 0x9000)
+        self.assertEqual("candidate", table.status)
+        self.assertIn("indexed_word_without_proven_address_use", table.evidence)
+        self.assertEqual([8, 10, 12, 14], [entry.raw_value for entry in table.entries])
 
     def test_occupied_entry_and_mapped_rom_end_cut_runs(self):
         image, facts = fixture(
