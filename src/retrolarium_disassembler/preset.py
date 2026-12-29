@@ -132,7 +132,7 @@ def create_game_studio_preset(
             rom,
             staging,
             ghidra_home.resolve(),
-            build_container=build_container,
+            build_container=build_container if build else None,
         )
         if game == "castle-excellent":
             resource_documents = (

@@ -160,7 +160,10 @@ def discover_z80_dispatch_tables(
         else:
             table_covered, table_flows = covered, flow_targets
         targets: list[int] = []
+        boundary = limit
         for address in range(table, min(following, table + 2 * count_limit, limit - 1), 2):
+            if address + 1 >= boundary:
+                break
             if (
                 address in table_covered
                 or address + 1 in table_covered
@@ -174,6 +177,8 @@ def discover_z80_dispatch_tables(
                 break
             if target in table_covered and target not in instruction_starts:
                 break
+            if target >= address + 2:
+                boundary = min(boundary, target)
             targets.append(target)
             if inferred_table_jump:
                 # A table target may prove the first instruction immediately

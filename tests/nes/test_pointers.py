@@ -267,6 +267,24 @@ class PointerDetectionTests(unittest.TestCase):
         (table,) = accepted_code_entry_tables(detect_pointer_candidates(image, facts))
         self.assertEqual([e.target for e in table.entries], list(range(0xC210, 0xC270, 16)))
 
+    def test_rts_dispatch_resolves_first_address_and_stops_before_handler(self) -> None:
+        image = self._dispatch_image(
+            "BD 01 C1 48 BD 00 C1 48 60",
+            {0x100: "FF 7F 1F C0 05 C1 1F C0"},
+        )
+        facts = self._load(
+            image,
+            "PRG0\tPRG0\tC000\t3\tBD 01 C1\tLDA\t0xc101,X\t\tFALL_THROUGH\t\tFUN_PRG0__c000\n"
+            "PRG0\tPRG0\tC003\t1\t48\tPHA\t\t\tFALL_THROUGH\t\t\n"
+            "PRG0\tPRG0\tC004\t3\tBD 00 C1\tLDA\t0xc100,X\t\tFALL_THROUGH\t\t\n"
+            "PRG0\tPRG0\tC007\t1\t48\tPHA\t\t\tFALL_THROUGH\t\t\n"
+            "PRG0\tPRG0\tC008\t1\t60\tRTS\t\t\tTERMINATOR\t\t\n",
+        )
+        candidates = detect_pointer_candidates(image, facts)
+
+        table = next(candidate for candidate in candidates if candidate.schema_id == "nes.u16le.rts_minus_one")
+        self.assertEqual([entry.target for entry in table.entries], [0x8000, 0xC020, 0xC106])
+
     def test_u16le_rts_dispatch_uses_target_minus_one(self) -> None:
         image = self._dispatch_image(
             "BD 01 C1 48 BD 00 C1 48 60",

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Bound dispatch tables by their handlers, track DBF writes and condition flags,
+  and resolve Z80 symbols across copy fragments. Reject unsupported nonzero Mega
+  Drive origins before analysis or emission and respect disabled preset builds.
+
 - Keep SNES branch bytes across mirrors and track copier headers as build
   inputs. Ignore reserved vectors, stop at calls to closed loops and report
   unresolved returns.

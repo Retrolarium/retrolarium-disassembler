@@ -62,10 +62,10 @@ def discover_vector_seeds(image: MegaDriveImage) -> tuple[DecoderSeed, ...]:
             kind="vector",
             confidence="proven",
             evidence=f"cartridge vector {vector.index} ({vector.name})",
-            source_address=vector.index * 4,
+            source_address=image.header.rom_start + vector.index * 4,
         )
         for vector in image.vector_table[1:]
-        if _valid_code_address(image.data, vector.address)
+        if _valid_code_address(image.data, vector.address - image.header.rom_start)
     )
 
 

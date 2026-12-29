@@ -29,6 +29,11 @@ from megadrive.builders import fact
 
 
 class M68kAbstractTests(unittest.TestCase):
+    def test_move_with_implicit_ccr_updates_zero(self):
+        before = transfer_instruction(fact(0x200, "MOVEQ", "#1|D0"), AbstractState.initial())
+        move = replace(fact(0x202, "MOVE", "#4"), raw=bytes.fromhex("44fc0004"), length=4)
+        self.assertEqual(transfer_instruction(move, before).flag("Z"), TruthValue.TRUE)
+
     def test_object_base_callback_requires_executed_ram_loop(self) -> None:
         payload = bytearray(cartridge(size=0x800))
         payload[0x400:0x404] = bytes.fromhex("4E 75 08 E8")

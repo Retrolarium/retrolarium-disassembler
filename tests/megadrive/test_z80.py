@@ -280,6 +280,12 @@ class MegaDriveZ80Tests(unittest.TestCase):
         self.assertEqual("proven-static-copy", copy.confidence)
         self.assertEqual((0x206, 0x20A, 0x210, 0x214, 0x216), copy.evidence_addresses)
 
+        changed = (*sequence[:-1], fact(0x216, "ADDQ.L", "#1|A0"), fact(0x218, "DBF", "D0w|0x00000214", flows=(0x214,)))
+        self.assertFalse(detect_z80_copies(image, {item.physical_offset: item for item in changed}))
+        cleared = (*sequence, fact(0x212, "CLR.W", "D0w"))
+        (short,) = detect_z80_copies(image, {item.physical_offset: item for item in cleared})
+        self.assertEqual(short.size, 1)
+
     def test_rejects_copy_without_loop_or_outside_z80_ram(self) -> None:
         image = parse_megadrive(cartridge())
         sequence = (

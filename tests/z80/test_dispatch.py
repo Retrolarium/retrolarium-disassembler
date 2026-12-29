@@ -42,6 +42,12 @@ class Z80DispatchTests(unittest.TestCase):
             )
         }
 
+    def test_first_target_ends_the_table(self):
+        self.payload[0x80:0x82] = bytes.fromhex("88 00")
+        self.payload[0x88:0x8A] = bytes.fromhex("AC 00")
+        (table,) = discover_z80_dispatch_tables(bytes(self.payload), self.facts)
+        self.assertEqual(table.logical_end, 0x88)
+
     def test_recovers_word_table_from_lookup_and_indirect_jump(self) -> None:
         tables = discover_z80_dispatch_tables(bytes(self.payload), self.facts)
 

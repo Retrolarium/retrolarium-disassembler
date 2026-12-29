@@ -234,7 +234,7 @@ def _absolute_candidates(
             if any(byte in occupied for byte in range(offset, offset + width)):
                 break
             logical_offset = image.header.rom_start + offset
-            if entries and logical_offset in referenced:
+            if (entries and logical_offset in referenced) or (width == 4 and logical_offset + 2 in referenced):
                 break
             raw = int.from_bytes(image.data[offset : offset + width], "big")
             if not _mapped(image, raw):
@@ -261,8 +261,8 @@ def _absolute_candidates(
             )
             if candidate is not None:
                 candidates.append(candidate)
-        if offset == start:
-            offset += 2
+        if len(entries) < MIN_ENTRIES:
+            offset = start + 2
     return candidates
 
 

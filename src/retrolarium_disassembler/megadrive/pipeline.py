@@ -143,7 +143,10 @@ def _program_record(
     analysis_input: Path,
 ) -> dict[str, object]:
     report = json.loads(artifacts.report.read_text(encoding="utf-8"))
-    relative = lambda path: path.relative_to(output).as_posix()
+
+    def relative(path: Path) -> str:
+        return path.relative_to(output).as_posix()
+
     return {
         "cpu_id": cpu_id,
         "address_space": address_space,
@@ -393,6 +396,8 @@ def _discover_finite_callbacks(
 
 def analyze_megadrive(rom: Path, output: Path, ghidra_home: Path) -> dict[str, object]:
     image = load_megadrive(rom)
+    if image.header.rom_start:
+        raise AnalysisError("Mega Drive analysis and emission require ROM start address zero")
     operand_prover = InlineOperandProver(image)
     toolchain_status(ghidra_home)
     output = output.resolve()
@@ -1288,6 +1293,8 @@ def emit_analyzed_megadrive(
     rom = rom.resolve()
     output = output.resolve()
     image = load_megadrive(rom)
+    if image.header.rom_start:
+        raise AnalysisError("Mega Drive analysis and emission require ROM start address zero")
     analysis_root = output / "analysis"
     analysis = json.loads((analysis_root / "analysis.json").read_text(encoding="utf-8"))
     if (
@@ -1325,6 +1332,7 @@ def emit_analyzed_megadrive(
     pointers = detect_pointer_candidates(image, m68k_facts)
     copies = detect_z80_copies(image, m68k_facts)
     z80_programs = []
+    symbol_programs = []
     z80_dispatch_tables = []
     z80_by_edge = {}
     for index, logical in enumerate(group_z80_copies(copies)):
@@ -1335,6 +1343,7 @@ def emit_analyzed_megadrive(
             payload,
             base_address=logical.target_start,
         )
+        symbol_programs.append((f"z80.{index:02d}", logical.target_start, facts))
         tables = _load_z80_dispatch_tables(program_root / "dispatch-tables.json")
         for copy in logical.fragments:
             fragment_facts = fragment_z80_facts(logical, facts, copy)
@@ -1348,7 +1357,7 @@ def emit_analyzed_megadrive(
         cpu_id, facts, tables = z80_by_edge[copy.edge_id]
         z80_programs.append((cpu_id, copy.target_start, facts))
         z80_dispatch_tables.append(tables)
-    symbols = generate_symbols(image, m68k_facts, pointers, tuple(z80_programs))
+    symbols = generate_symbols(image, m68k_facts, pointers, tuple(symbol_programs))
     # The manifest names the pointers and symbols of the sources emitted now,
     # which a newer disassembler may find differently from the analysis's.
     write_pointer_report(analysis_root / "emitted-pointers.json", image, pointers)

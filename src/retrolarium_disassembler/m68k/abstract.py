@@ -1526,6 +1526,14 @@ def _transfer_values(
     operands: list[str],
     state: AbstractState,
 ) -> AbstractState:
+    # Some decoder versions omit an implicit CCR or SR destination.
+    opcode = int.from_bytes(fact.raw[:2], "big")
+    if opcode in (0x44FC, 0x46FC) and len(fact.raw) == 4:
+        return state.with_flags(
+            **{name: _uniform_truth({bool(fact.raw[-1] & (1 << bit))}) for bit, name in enumerate("cvznx")}
+        )
+    if opcode & 0xFFC0 in (0x44C0, 0x46C0) or opcode in (0x003C, 0x007C, 0x023C, 0x027C, 0x0A3C, 0x0A7C):
+        return state.with_flags(**{name: TruthValue.UNKNOWN for name in "xnzvc"})
     if operands and operands[-1].strip().upper() in {"CCR", "SR"}:
         return state.with_flags(**{name: TruthValue.UNKNOWN for name in "xnzvc"})
     if mnemonic.startswith("MOVEM") and len(operands) == 2:

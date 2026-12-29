@@ -36,9 +36,31 @@ class CrossCpuCopy:
 
 def _destination_register(fact: InstructionFact) -> str | None:
     operands = fact.operands.split("|")
-    if len(operands) != 2:
+    if len(operands) != 2 and not (
+        len(operands) == 1
+        and fact.mnemonic.split(".")[0]
+        in {
+            "CLR",
+            "NEG",
+            "NEGX",
+            "NOT",
+            "EXT",
+            "EXTB",
+            "SWAP",
+            "NBCD",
+            "TAS",
+            "ASL",
+            "ASR",
+            "ROL",
+            "ROR",
+            "ROXL",
+            "ROXR",
+            "LSL",
+            "LSR",
+        }
+    ):
         return None
-    register = operands[1].strip().upper()
+    register = operands[-1].strip().upper()
     return register if re.fullmatch(r"[AD][0-7](?:[BWL])?", register) else None
 
 
@@ -49,6 +71,8 @@ def _absolute_address(operand: str) -> int | None:
 
 def _register_constant(fact: InstructionFact, register: str) -> int | None:
     operands = fact.operands.split("|")
+    if fact.mnemonic in {"CLR.W", "CLR.L"} and fact.operands.upper().rstrip("WL") == register:
+        return 0
     if len(operands) != 2 or operands[1].upper().rstrip("BWL") != register:
         return None
     if fact.mnemonic not in {"MOVE.W", "MOVE.L", "MOVEQ"}:
@@ -267,6 +291,9 @@ def detect_z80_copies(image: MegaDriveImage, facts: dict[int, InstructionFact]) 
                 and copy.cpu_address in following.flows
             ):
                 loop = following
+                break
+            # Extra arithmetic or control flow invalidates the unit-stride proof.
+            if following.mnemonic != "NOP":
                 break
         if loop is None:
             continue

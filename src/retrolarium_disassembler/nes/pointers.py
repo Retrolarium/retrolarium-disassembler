@@ -401,14 +401,11 @@ def _u16le_candidates(image: InesImage, facts: dict[int, InstructionFact]) -> li
             if offset in occupied or offset + 1 in occupied:
                 offset += 2
                 continue
-            target = int.from_bytes(image.prg[offset : offset + 2], "little")
-            if not _mapped_target(image, target):
-                offset += 2
-                continue
             start = offset
             dispatch = dispatch_references.get(start)
+            boundary = scan_end
             entries: list[PointerEntry] = []
-            while offset + 1 < scan_end:
+            while offset + 1 < boundary:
                 if offset > start and (
                     offset in dispatch_references
                     or offset + 1 in dispatch_references
@@ -418,22 +415,18 @@ def _u16le_candidates(image: InesImage, facts: dict[int, InstructionFact]) -> li
                 if offset in occupied or offset + 1 in occupied:
                     break
                 target = int.from_bytes(image.prg[offset : offset + 2], "little")
-                if not _mapped_target(image, target):
-                    break
                 resolved = (target + 1) & 0xFFFF if dispatch == "rts" else target
-                if dispatch and (
-                    not _mapped_target(image, resolved) or cpu_to_prg_offset(image, resolved) in interiors
-                ):
+                if not _mapped_target(image, resolved):
                     break
-                entries.append(PointerEntry(offset, cpu_base + offset, target))
+                if dispatch:
+                    dest = cpu_to_prg_offset(image, resolved)
+                    if dest in interiors or start <= dest < offset + 2:
+                        break
+                    if dest >= offset + 2:
+                        boundary = min(boundary, dest)
+                entries.append(PointerEntry(offset, cpu_base + offset, resolved))
                 offset += 2
             if len(entries) >= MIN_CANDIDATE_ENTRIES:
-                if dispatch == "rts":
-                    adjusted = [replace(entry, target=(entry.target + 1) & 0xFFFF) for entry in entries]
-                    if all(_mapped_target(image, entry.target) for entry in adjusted):
-                        entries = adjusted
-                    else:
-                        dispatch = None
                 evaluated = _evaluate_u16le(
                     image,
                     tuple(entries),

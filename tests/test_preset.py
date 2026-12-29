@@ -47,6 +47,7 @@ class StudioPresetTests(unittest.TestCase):
             rom.write_bytes(b"ROM")
 
             def disassemble(_rom: Path, staging: Path, _ghidra: Path, **_kwargs: object) -> None:
+                self.assertIsNone(_kwargs["build_container"])
                 (staging / "manifest.json").write_text("{}", encoding="utf-8")
 
             def extract(_rom: Path, document: Path, *, resource: str | None = None) -> None:
@@ -110,6 +111,7 @@ class StudioPresetTests(unittest.TestCase):
                     root / "studio",
                     ghidra_home=root / "ghidra",
                     build=False,
+                    build_container="unused",
                 )
             self.assertEqual("solomons-key", result["game"])
             self.assertEqual(
