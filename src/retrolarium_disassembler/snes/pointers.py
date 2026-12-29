@@ -370,7 +370,7 @@ def _vector_candidate(image: SnesImage) -> PointerCandidate:
             target=vector.cpu_address,
         )
         for index, vector in enumerate(image.vector_table)
-        if vector.cpu_address is not None
+        if not vector.name.startswith("reserved_") and vector.cpu_address is not None
     )
     return PointerCandidate(
         candidate_id=f"SnesVectors_{image.header_offset + 0x20:06X}",

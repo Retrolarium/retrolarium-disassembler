@@ -92,6 +92,15 @@ def _format_instruction(
             return None
         if target_offset not in instruction_offsets:
             return None
+        # CPU-relative branches can cross a mirror boundary. The linker
+        # places physical banks in separate segments; only use a label if
+        # the assembled displacement is exactly the one in the ROM.
+        origin = instruction.physical_offset
+        bank_size = 0x8000 if image.header.map_mode == "lorom" else 0x10000
+        if origin // bank_size != target_offset // bank_size or target_offset - origin - len(raw) != int.from_bytes(
+            raw[1:], "little", signed=True
+        ):
+            return None
         operand = _private_label(target_offset)
     elif mode == "dp":
         operand = f"${raw[1]:02X}"
@@ -183,7 +192,7 @@ def _header_lines(
     lines.append(f"    .word ${image.header.checksum_complement:04X}")
     lines.append(f"    .word ${image.header.checksum:04X}")
     for vector in image.vector_table:
-        if vector.cpu_address is None:
+        if vector.name.startswith("reserved_") or vector.cpu_address is None:
             value = f"${vector.raw_value:04X}"
         else:
             value = f".loword({_symbol_value(vector.cpu_address, symbols)})"
@@ -216,11 +225,12 @@ def _write_linker(path: Path, image: SnesImage, bank_size: int) -> None:
     path.write_text(text, encoding="utf-8", newline="\n")
 
 
-def _write_makefile(path: Path) -> None:
+def _write_makefile(path: Path, copier: bool) -> None:
+    header = " assets/copier-header.bin" if copier else ""
     path.write_text(
         ".PHONY: all clean\n\n"
         "all: build/rebuilt.sfc\n\n"
-        "build/main.o: main.asm linker.cfg symbols.inc src/*.asm\n"
+        f"build/main.o: main.asm linker.cfg symbols.inc src/*.asm{header}\n"
         "\tmkdir -p build\n"
         "\tca65 -g -o $@ main.asm\n\n"
         "build/rebuilt.sfc: build/main.o linker.cfg\n"
@@ -388,7 +398,7 @@ def emit_project(
         raise SnesEmitError("source ownership does not cover the ROM exactly once")
     (output / "main.asm").write_text("\n".join(main_lines), encoding="utf-8", newline="\n")
     _write_linker(output / "linker.cfg", image, bank_size)
-    _write_makefile(output / "Makefile")
+    _write_makefile(output / "Makefile", bool(image.copier_header))
     result = EmissionResult(
         bank_units=tuple(units),
         instruction_bytes=instruction_bytes,

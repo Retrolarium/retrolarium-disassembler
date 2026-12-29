@@ -60,7 +60,7 @@ def generate_symbols(
     if reset is not None:
         claim(reset, "entry", "emulation_reset_vector")
     for vector in image.vector_table:
-        if vector.cpu_address is None or vector.rom_offset is None:
+        if vector.name.startswith("reserved_") or vector.cpu_address is None or vector.rom_offset is None:
             continue
         alias = _vector_alias(vector.mode, vector.name, vector.cpu_address)
         aliases.setdefault(vector.cpu_address, set()).add(alias)

@@ -39,6 +39,18 @@ def image_with_code(code: bytes):
 
 
 class SnesAnalysisTests(unittest.TestCase):
+    def test_closed_loop_has_no_return_into_data(self):
+        image = image_with_code(bytes.fromhex("20 09 90 12 90 34 90 56 90 80 FE"))
+        self.assertEqual([x.logical_address for x in analyze_snes(image).instructions], [0x9000, 0x9009])
+
+    def test_reserved_vector_does_not_widen_reset(self):
+        from dataclasses import replace
+
+        image = image_with_code(bytes.fromhex("A9 01 DB"))
+        reserved = replace(image.vector_table[0], cpu_address=0x9000, rom_offset=0x1000, raw_value=0x9000)
+        modified = replace(image, vector_table=(reserved, *image.vector_table[1:]))
+        self.assertEqual([i.length for i in analyze_snes(modified).instructions], [2, 1])
+
     @staticmethod
     def write_facts(path: Path, rows: list[str]) -> None:
         path.write_text(

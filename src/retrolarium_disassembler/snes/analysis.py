@@ -361,6 +361,8 @@ def _entry_seeds(image: SnesImage) -> list[tuple[int, CpuState]]:
     seeds: list[tuple[int, CpuState]] = []
     seen: set[tuple[int, str]] = set()
     for vector in image.vector_table:
+        if vector.name.startswith("reserved_"):
+            continue
         address = vector.cpu_address
         if address is None or vector.rom_offset is None:
             continue
@@ -378,7 +380,9 @@ def _entry_seeds(image: SnesImage) -> list[tuple[int, CpuState]]:
     return seeds
 
 
-def _call_summaries(instructions: dict[int, Instruction]) -> dict[int, dict[str, int | None]]:
+def _call_summaries(
+    instructions: dict[int, Instruction],
+) -> tuple[dict[int, dict[str, int | None]], set[int], set[int]]:
     """For each called routine, the context values it may change and the
     value it returns with (None: unknown or differing between its returns).
     A routine's body is what its entry reaches without following calls; what
@@ -414,7 +418,7 @@ def _call_summaries(instructions: dict[int, Instruction]) -> dict[int, dict[str,
     callers: dict[int, set[int]] = {entry: set() for entry in callees}
     changed: dict[int, set[str]] = {entry: set() for entry in callees}
     returns: dict[int, list[CpuState]] = {entry: [] for entry in callees}
-    incomplete = set()
+    incomplete = callees.difference(instructions)
     for entry in callees:
         for address in body(entry):
             instruction = instructions[address]
@@ -435,6 +439,8 @@ def _call_summaries(instructions: dict[int, Instruction]) -> dict[int, dict[str,
                 incomplete.add(entry)
             if any(flow.kind == "call" and flow.target is None for flow in instruction.flows):
                 changed[entry].update(_CALLEE_CHANGES)
+            if instruction.mnemonic in {"BRK", "COP", "RTI"}:
+                incomplete.add(entry)
             if instruction.mnemonic in _RETURNS:
                 returns[entry].append(instruction.state_after)
             for flow in instruction.flows:
@@ -469,6 +475,8 @@ def _call_summaries(instructions: dict[int, Instruction]) -> dict[int, dict[str,
         first = instructions.get(entry)
         if not first or first.mnemonic not in {"JSR", "JSL"}:
             continue
+        if len(first.flows) != 2:
+            continue
         target, next_pc = (flow.target for flow in first.flows)
         last = instructions.get(next_pc)
         if target is not None and last and last.mnemonic in _RETURNS:
@@ -482,7 +490,10 @@ def _call_summaries(instructions: dict[int, Instruction]) -> dict[int, dict[str,
         if entry not in chain:
             for wrapper in chain:
                 summaries[wrapper] = summaries[entry]
-    return summaries
+    # A closed loop or STP with no return does not make the bytes
+    # after its caller executable. Missing or indirect exits are uncertain.
+    stopped = {entry for entry in callees if not returns[entry] and entry not in incomplete}
+    return summaries, stopped, incomplete
 
 
 def _after_call(state: CpuState, summary: dict[str, int | None] | None) -> CpuState:
@@ -519,6 +530,8 @@ def analyze_snes(
     # What each called routine returns with, from the last pass; a pass that
     # changes them runs again.
     summaries: dict[int, dict[str, int | None]] = {}
+    stopped: set[int] = set()
+    uncertain: set[int] = set()
     seen = set()
     while True:
         diagnostics.clear()
@@ -568,6 +581,12 @@ def analyze_snes(
             physical = snes_to_rom_offset(image, address)
             after = _apply_state(mnemonic, mode, raw, incoming)
             flows = _flows(address, mnemonic, mode, raw)
+            if mnemonic in {"JSR", "JSL"}:
+                callee = flows[0].target
+                if callee in stopped:
+                    flows = flows[:1]
+                elif callee in uncertain or callee is None:
+                    diagnose("uncertain-return", address, "call continuation depends on an unresolved exit")
             instructions[address] = Instruction(
                 address,
                 physical,
@@ -595,9 +614,13 @@ def analyze_snes(
                 queue.append((flow.target, target_state))
         # Resolve calls before replaying joins: the provisional return can
         # itself have created the conflicting back edge that hides a callee.
-        found = _call_summaries(instructions)
-        if found != summaries:
-            signature = tuple((pc, tuple(sorted(effects.items()))) for pc, effects in sorted(found.items()))
+        found, closed, unknown = _call_summaries(instructions)
+        if found != summaries or closed != stopped or unknown != uncertain:
+            signature = (
+                tuple((pc, tuple(sorted(effects.items()))) for pc, effects in sorted(found.items())),
+                frozenset(closed),
+                frozenset(unknown),
+            )
             if signature in seen:
                 # A call may disappear after a widening. Keep its effects for
                 # any later replay, conservatively joining oscillating fields.
@@ -606,12 +629,17 @@ def analyze_snes(
                     for field in effects.keys() | merged.keys():
                         if field not in effects or field not in merged or effects[field] != merged[field]:
                             merged[field] = None
-                if found != summaries:
+                closed &= stopped
+                if found != summaries or closed != stopped:
+                    stopped = closed
+                    uncertain = unknown
                     summaries = found
                     forced_states.clear()
                     continue
             else:
                 seen.add(signature)
+                stopped = closed
+                uncertain = unknown
                 summaries = found
                 forced_states.clear()
                 continue

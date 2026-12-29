@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Keep SNES branch bytes across mirrors and track copier headers as build
+  inputs. Ignore reserved vectors, stop at calls to closed loops and report
+  unresolved returns.
+
 - Match NES dispatch pairs to the vector or return stack that consumes them.
   Keep unresolved SNES exits visible and separate adjacent and overlapping
   pointer tables.

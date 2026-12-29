@@ -16,6 +16,30 @@ from snes.builders import probe_image
 
 
 class SnesEmitTests(unittest.TestCase):
+    def test_mirrored_branch_preserves_encoded_distance(self):
+        from dataclasses import replace
+        from retrolarium_disassembler.snes.analysis import CpuState
+        from retrolarium_disassembler.snes.emit import _format_instruction
+
+        data = bytearray(0x400000)
+        data[0x200000] = 0xDB
+        for raw in (bytes.fromhex("80 0E"), bytes.fromhex("82 0D 00")):
+            data[0x207FF0 : 0x207FF0 + len(raw)] = raw
+            image = replace(probe_image("lorom"), data=bytes(data))
+            result = analyze_snes(image, [(0x407FF0, CpuState(1, 1, 1, None, 0x40, None, None))])
+            branch = next(i for i in result.instructions if i.mnemonic in {"BRA", "BRL"})
+            self.assertEqual(branch.flows[0].target, 0x408000)
+            self.assertIsNone(_format_instruction(image, branch, {}, {0x207FF0, 0x200000}))
+
+    def test_copier_header_is_a_build_input(self):
+        from retrolarium_disassembler.snes.emit import _write_makefile
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "Makefile"
+            for copier in (True, False):
+                _write_makefile(path, copier)
+                self.assertEqual("assets/copier-header.bin" in path.read_text(), copier)
+
     def test_emits_modular_exact_first_projects_for_both_mappings(self) -> None:
         expected_units = {"lorom": 4, "hirom": 2}
         for mapping in ("lorom", "hirom"):
