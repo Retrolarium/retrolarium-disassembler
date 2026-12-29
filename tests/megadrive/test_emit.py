@@ -108,6 +108,11 @@ class MegaDriveEmitTests(unittest.TestCase):
             programs = [a for a in result.assets if a["kind"] == "z80_program"]
             self.assertEqual([4, 4, 2], [a["size"] for a in programs])
             self.assertEqual([], programs[2]["rom_emission"])
+            from retrolarium_disassembler.megadrive.pipeline import _container_script
+
+            script = _container_script(result.z80_builds)
+            self.assertIn("cmp -n 1 build/z80-program00.bin build/z80-program01.bin 3 0", script)
+            self.assertIn("cmp -n 2 build/z80-program00.bin build/z80-program02.bin 2 0", script)
             _validate_megadrive_assets(
                 {"assets": {"schema": "retrolarium.assets", "schema_version": 1, "items": list(result.assets)}},
                 root,

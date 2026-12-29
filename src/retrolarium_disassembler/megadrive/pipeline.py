@@ -1201,12 +1201,20 @@ def _container_script(z80_builds: Sequence[Mapping[str, str]]) -> str:
     emitter are removed first, so a Z80 program that does not assemble fails
     the build), then the 68000 source."""
     steps = ["mkdir -p build"]
-    for item in z80_builds:
+    for index, item in enumerate(z80_builds):
         steps += [
             f"rm -f {item['object']} {item['output']}",
             f"asl -xx -n -q -A -L -U -i . -o {item['object']} {item['source']}",
             f"p2bin {item['object']} {item['output']} -p=FF",
         ]
+        for previous in z80_builds[:index]:
+            start, other = int(item["rom_offset"]), int(previous["rom_offset"])
+            left = max(start, other)
+            right = min(start + int(item["rom_size"]), other + int(previous["rom_size"]))
+            if left < right:
+                steps.append(
+                    f"cmp -n {right - left} {previous['output']} {item['output']} {left - other} {left - start}"
+                )
     steps += ["asl -xx -n -q -A -L -U -i . -o build/main.p src/main.s", "p2bin build/main.p rebuilt.bin -p=FF"]
     return " && ".join(steps)
 

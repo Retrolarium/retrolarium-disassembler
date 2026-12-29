@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Check shared ROM bytes after assembling overlapping Z80 programs so a
+  conflicting edit stops the build.
+
 - Check the installed NES loader implementation and report installed and
   expected versions separately.
 

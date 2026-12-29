@@ -1232,6 +1232,8 @@ def emit_project(
                 "source": source_relative,
                 "object": f"build/z80-program{index:02d}.p",
                 "output": build_relative,
+                "rom_offset": str(offset),
+                "rom_size": str(copy.size),
             }
         )
         # Distinct Z80 copies may share ROM bytes (including an inclusive
