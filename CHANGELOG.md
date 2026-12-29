@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Require an ordered Z80 copy loop before using a Mega Drive caller's byte
+  count.
+
 - Keep the selected game profile with a Studio preset so later Kit processes can
   rebuild it outside the game repository.
 

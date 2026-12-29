@@ -138,32 +138,39 @@ def z80_im1_handler_seed(facts: dict[int, InstructionFact], base_address: int, s
 def _subroutine_copy_routines(ordered: list[InstructionFact]) -> set[int]:
     """Find calls that copy A0 bytes into Z80 RAM using D0/D1 parameters."""
     routines: set[int] = set()
-    for entry in ordered:
+    pattern = (
+        ("LEA", "(0XA00000).L|A1"),
+        ("ADDA.W", "D1W|A1"),
+        ("MOVE.B", "(A0)+|D1B"),
+        ("MOVE.B", "D1B|(A1)"),
+        ("ADDQ.W", "0X1|A1"),
+    )
+    for index, entry in enumerate(ordered):
         if not (entry.mnemonic.startswith("MOVEM") and entry.operands.endswith("|-(SP)")):
             continue
-        window = [fact for fact in ordered if entry.cpu_address < fact.cpu_address < entry.cpu_address + 0x40]
-        bus = next(
-            (fact for fact in window if fact.mnemonic == "LEA" and fact.operands.upper() == "(0XA00000).L|A1"), None
-        )
-        if bus is None:
-            continue
-        if not any(fact.mnemonic == "ADDA.W" and fact.operands.upper() == "D1W|A1" for fact in window):
-            continue
-        source = next(
-            (fact for fact in window if fact.mnemonic == "MOVE.B" and fact.operands.upper() == "(A0)+|D1B"), None
-        )
-        if source is None:
-            continue
-        if not any(fact.mnemonic == "MOVE.B" and fact.operands.upper() == "D1B|(A1)" for fact in window):
-            continue
-        if not any(fact.mnemonic == "ADDQ.W" and fact.operands.upper() == "0X1|A1" for fact in window):
-            continue
-        if not any(
-            fact.mnemonic == "DBF" and fact.operands.upper().startswith("D0W|") and source.cpu_address in fact.flows
-            for fact in window
-        ):
-            continue
-        routines.add(entry.cpu_address)
+        # The caller's D0+1 is a byte count only for this straight-line loop.
+        # A gap, a branch or an unmodelled operation invalidates that proof.
+        next_address = entry.cpu_address + entry.length
+        step = 0
+        source = None
+        for ins in ordered[index + 1 : index + 33]:
+            if ins.cpu_address != next_address or next_address >= entry.cpu_address + 0x40:
+                break
+            next_address += ins.length
+            operands = ins.operands.upper()
+            if ins.mnemonic == "DBF":
+                if step == len(pattern) and operands.startswith("D0W|") and source in ins.flows:
+                    routines.add(entry.cpu_address)
+                break
+            if any(target != next_address for target in ins.flows):
+                break
+            if ins.mnemonic == "NOP":
+                continue
+            if step == len(pattern) or (ins.mnemonic, operands) != pattern[step]:
+                break
+            if step == 2:
+                source = ins.cpu_address
+            step += 1
     return routines
 
 
