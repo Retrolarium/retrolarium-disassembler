@@ -40,7 +40,7 @@ class PipelineError(RuntimeError):
 
 def build_in_container(project: Path, image: str) -> Path:
     project = project.resolve()
-    returncode = run_container_build(image, project, ["make", "all"])
+    returncode = run_container_build(image, project, ["make", "-B", "all"])
     if returncode:
         raise PipelineError(f"ca65 container build failed with {returncode}")
     rebuilt = project / "build" / "rebuilt.nes"
@@ -445,7 +445,7 @@ def disassemble_nes(
                 "linker_config": "linker.cfg",
                 "object": "build/main.o",
                 "map": "build/rebuilt.map",
-                "argv": ["make", "all"],
+                "argv": ["make", "-B", "all"],
                 "output": "generated/build/rebuilt.nes",
                 "default_container": build_container,
             },

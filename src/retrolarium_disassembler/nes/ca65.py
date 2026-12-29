@@ -251,7 +251,10 @@ def format_instruction(fact: InstructionFact, image: InesImage, labels: dict[int
     operand = numeric_operand(fact)
     direct = fact.mnemonic in DIRECT_CONTROL and not (fact.mnemonic == "JMP" and operand.startswith("("))
     internal_flows = [target for target in fact.flows if internal_address(image, target)]
-    if direct and len(internal_flows) == 1 and internal_flows[0] in labels:
+    if fact.mnemonic in BRANCHES and len(internal_flows) == 1 and internal_flows[0] < canonical_prg_start(image):
+        # A low mirror alias is absolute, but the code is linked high.
+        operand = relative_branch_operand(fact)
+    elif direct and len(internal_flows) == 1 and internal_flows[0] in labels:
         operand = labels[internal_flows[0]]
     elif fact.mnemonic in BRANCHES and len(internal_flows) == 1:
         # A legal 6502 branch may target a byte inside another decoded

@@ -12,7 +12,7 @@ from retrolarium_core.snes import (
     rom_offset_aliases,
     snes_to_rom_offset,
 )
-from retrolarium_disassembler.snes.analysis import AnalysisResult
+from retrolarium_disassembler.snes.analysis import AnalysisResult, instruction_offsets
 
 
 MIN_ENTRIES = 3
@@ -72,6 +72,7 @@ class PointerCandidate:
 
 
 def _instruction_sets(
+    image: SnesImage,
     result: AnalysisResult,
 ) -> tuple[set[int], set[int], set[int]]:
     occupied: set[int] = set()
@@ -79,18 +80,9 @@ def _instruction_sets(
     starts: set[int] = set()
     for instruction in result.instructions:
         starts.add(instruction.logical_address)
-        occupied.update(
-            range(
-                instruction.physical_offset,
-                instruction.physical_offset + instruction.length,
-            )
-        )
-        interiors.update(
-            range(
-                instruction.physical_offset + 1,
-                instruction.physical_offset + instruction.length,
-            )
-        )
+        offsets = instruction_offsets(image, instruction.logical_address, instruction.length)
+        occupied.update(offsets)
+        interiors.update(offsets[1:])
     return occupied, interiors, starts
 
 
@@ -387,7 +379,7 @@ def _vector_candidate(image: SnesImage) -> PointerCandidate:
 
 
 def detect_pointer_candidates(image: SnesImage, result: AnalysisResult) -> tuple[PointerCandidate, ...]:
-    occupied, interiors, starts = _instruction_sets(result)
+    occupied, interiors, starts = _instruction_sets(image, result)
     occupied.update(range(image.header_offset, image.header_offset + 0x40))
     candidates: list[PointerCandidate] = [_vector_candidate(image)]
     far = _u24_candidates(image, occupied, interiors, starts)

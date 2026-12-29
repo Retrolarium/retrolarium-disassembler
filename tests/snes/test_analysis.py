@@ -39,6 +39,11 @@ def image_with_code(code: bytes):
 
 
 class SnesAnalysisTests(unittest.TestCase):
+    def test_stack_relative_store_changes_pushed_bank(self):
+        image = image_with_code(bytes.fromhex("4B A9 12 83 01 AB DB"))
+        pull = next(i for i in analyze_snes(image).instructions if i.mnemonic == "PLB")
+        self.assertEqual(pull.state_after.dbr, 0x12)
+
     def test_closed_loop_has_no_return_into_data(self):
         image = image_with_code(bytes.fromhex("20 09 90 12 90 34 90 56 90 80 FE"))
         self.assertEqual([x.logical_address for x in analyze_snes(image).instructions], [0x9000, 0x9009])

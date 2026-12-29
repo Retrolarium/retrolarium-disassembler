@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Force fresh ca65 builds, keep mirrored NES branches relative and track bank
+  crossings and stack writes in SNES analysis.
+
 - Preserve 68000 address and division semantics, check Z80 setup paths and
   convergence, and use current emission reports.
 

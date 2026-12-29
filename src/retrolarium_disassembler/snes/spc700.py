@@ -8,7 +8,7 @@ from dataclasses import dataclass
 import hashlib
 
 from retrolarium_core.snes import SnesError, SnesImage, snes_to_rom_offset
-from retrolarium_disassembler.snes.analysis import AnalysisResult, Instruction
+from retrolarium_disassembler.snes.analysis import AnalysisResult, instruction_offsets, Instruction
 
 
 APU_IO0 = 0x2140
@@ -87,10 +87,7 @@ def detect_spc700_copies(image: SnesImage, analysis: AnalysisResult) -> tuple[Cr
     occupied = {
         offset
         for instruction in analysis.instructions
-        for offset in range(
-            instruction.physical_offset,
-            instruction.physical_offset + instruction.length,
-        )
+        for offset in instruction_offsets(image, instruction.logical_address, instruction.length)
     }
     copies: list[CrossCpuCopy] = []
     seen: set[tuple[int, int, int]] = set()

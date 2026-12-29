@@ -27,6 +27,7 @@ class CpuState:
     direct_page: int | None
     accumulator: int | None = None
     pending_bank_push: int | None = None
+    accumulator_low: int | None = None
 
 
 @dataclass(frozen=True)
@@ -195,6 +196,7 @@ def merge_states(left: CpuState, right: CpuState) -> CpuState:
         dbr=_merge_value(left.dbr, right.dbr),
         direct_page=_merge_value(left.direct_page, right.direct_page),
         accumulator=_merge_value(left.accumulator, right.accumulator),
+        accumulator_low=_merge_value(left.accumulator_low, right.accumulator_low),
         pending_bank_push=_merge_value(left.pending_bank_push, right.pending_bank_push),
     )
     if merged.e == 1:
@@ -228,6 +230,13 @@ def _apply_state(mnemonic: str, mode: str, raw: bytes, state: CpuState) -> CpuSt
     result = replace(state, pbr=state.pbr)
     if mnemonic not in {"PHK", "PHB", "PLB"} and (mnemonic in _STACK_CHANGERS or mnemonic in {"TXS", "TCS", "XCE"}):
         result = replace(result, pending_bank_push=None)
+    if mnemonic == "STA" and mode == "sr":
+        if raw[1] == 1:
+            low = state.accumulator_low if state.accumulator is None else state.accumulator & 255
+            result = replace(result, pending_bank_push=low)
+        elif raw[1] == 0 and state.m != 1:
+            high = state.accumulator >> 8 if state.m == 0 and state.accumulator is not None else None
+            result = replace(result, pending_bank_push=high)
     if mnemonic == "CLC":
         result = replace(result, carry=0)
     elif mnemonic == "SEC":
@@ -299,9 +308,15 @@ def _apply_state(mnemonic: str, mode: str, raw: bytes, state: CpuState) -> CpuSt
         else:
             previous = result.accumulator
             accumulator = None if previous is None else (previous & 0xFF00) | value
-            result = replace(result, accumulator=accumulator)
+            result = replace(result, accumulator=accumulator, accumulator_low=value)
     elif mnemonic in _ACCUMULATOR_WRITES and mnemonic not in {"TCD", "TDC"}:
         result = replace(result, accumulator=None)
+    if result.accumulator is not None:
+        result = replace(result, accumulator_low=result.accumulator & 255)
+    elif mnemonic == "TDC" or (
+        mnemonic in _ACCUMULATOR_WRITES and not (mnemonic == "LDA" and mode == "immM") and mnemonic != "TCD"
+    ):
+        result = replace(result, accumulator_low=None)
     return result
 
 
@@ -336,6 +351,11 @@ def _flows(address: int, mnemonic: str, mode: str, raw: bytes) -> tuple[Flow, ..
     return (Flow("fallthrough", fallthrough),)
 
 
+def instruction_offsets(image: SnesImage, address: int, length: int) -> tuple[int, ...]:
+    """Fetch wraps inside PBR. Adjacent CPU addresses can map to distant ROM bytes."""
+    return tuple(snes_to_rom_offset(image, (address & 0xFF0000) | ((address + i) & 0xFFFF)) for i in range(length))
+
+
 def _read_instruction(image: SnesImage, address: int, state: CpuState) -> tuple[bytes, str, str] | None:
     try:
         physical = snes_to_rom_offset(image, address)
@@ -346,14 +366,10 @@ def _read_instruction(image: SnesImage, address: int, state: CpuState) -> tuple[
     length = _instruction_length(mode, state)
     if length is None:
         return b"", mnemonic, mode
-    raw = bytearray()
-    for delta in range(length):
-        operand_address = (address & 0xFF0000) | ((address + delta) & 0xFFFF)
-        try:
-            offset = snes_to_rom_offset(image, operand_address)
-        except SnesError:
-            return None
-        raw.append(image.data[offset])
+    try:
+        raw = bytes(image.data[offset] for offset in instruction_offsets(image, address, length))
+    except SnesError:
+        return None
     return bytes(raw), mnemonic, mode
 
 
@@ -500,7 +516,7 @@ def _after_call(state: CpuState, summary: dict[str, int | None] | None) -> CpuSt
     """The caller's context back from a call: what the callee changes as it
     returns it, the rest as it was; the carry and accumulator are the
     callee's to leave."""
-    state = replace(state, carry=None, accumulator=None)
+    state = replace(state, carry=None, accumulator=None, accumulator_low=None)
     if summary is None:
         return replace(state, e=None, m=None, x=None, dbr=None, direct_page=None, pending_bank_push=None)
     if summary:

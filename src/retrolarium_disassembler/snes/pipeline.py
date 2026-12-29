@@ -39,7 +39,7 @@ def _write_json(path: Path, document: object) -> None:
 
 def build_snes_in_container(project: Path, container: str) -> Path:
     project = project.resolve()
-    returncode = run_container_build(container, project, ["make", "all"])
+    returncode = run_container_build(container, project, ["make", "-B", "all"])
     if returncode:
         raise SnesPipelineError(f"SNES ca65 container build failed with {returncode}")
     rebuilt = project / "build" / "rebuilt.sfc"
@@ -350,7 +350,7 @@ def disassemble_snes(
                 "linker_config": "linker.cfg",
                 "object": "build/main.o",
                 "map": "build/rebuilt.map",
-                "argv": ["make", "all"],
+                "argv": ["make", "-B", "all"],
                 "output": "generated/build/rebuilt.sfc",
                 "default_container": build_container,
             },
