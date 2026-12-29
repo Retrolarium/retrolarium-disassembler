@@ -247,6 +247,8 @@ class MegaDriveZ80Tests(unittest.TestCase):
 
         self.assertEqual(11, copy.size)
         self.assertEqual((0x206, 0x20A, 0x210, 0x21C, 0x21E), copy.evidence_addresses)
+        branch = fact(0x204, "BNE", "0x20a", flows=(0x20A,))
+        self.assertFalse(detect_z80_copies(image, {f.physical_offset: f for f in (branch, *sequence)}))
 
     def test_im1_handler_is_seeded_only_with_im1_and_ei(self) -> None:
         def z80(address: int, raw: bytes) -> InstructionFact:

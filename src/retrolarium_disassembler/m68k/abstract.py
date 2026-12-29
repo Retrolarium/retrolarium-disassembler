@@ -1339,10 +1339,11 @@ def _source_value(
         )
     absolute = _ABSOLUTE.fullmatch(operand.strip())
     if absolute is not None:
-        value = int(absolute.group(1), 0) & 0xFFFFFF
+        value = int(absolute.group(1), 0) & 0xFFFFFFFF
         if address:
-            space = "ram" if value >= 0xFF0000 else "rom"
+            space = "ram" if (value & 0xFFFFFF) >= 0xFF0000 else "rom"
             return AbstractValue.constant(value, address_space=space)
+        value &= 0xFFFFFF
         # Memory facts are longwords; a narrower read at the same address
         # would see the high-order bytes, which are not modelled here.
         if bits == 32:

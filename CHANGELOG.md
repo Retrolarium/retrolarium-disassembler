@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Preserve 68000 address and division semantics, check Z80 setup paths and
+  convergence, and use current emission reports.
+
 - Check shared ROM bytes after assembling overlapping Z80 programs so a
   conflicting edit stops the build.
 

@@ -74,7 +74,7 @@ def audit(rom: Path, generated: Path, listing: Path, layout: Path, output: Path)
                     "source_is_trusted": fact.cpu_address in trusted,
                 }
             )
-    pointers = json.loads((project / "analysis/pointers.json").read_text(encoding="utf-8"))
+    pointers = json.loads((project / manifest["pointers"]["path"]).read_text(encoding="utf-8"))
     pointer_ranges = [item for item in pointers["candidates"] if item["status"] == "accepted"]
     assets = manifest["assets"]["items"]
     missed = known.keys() - matches

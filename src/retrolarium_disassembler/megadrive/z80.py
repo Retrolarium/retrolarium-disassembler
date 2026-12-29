@@ -167,10 +167,21 @@ def _subroutine_copy_routines(ordered: list[InstructionFact]) -> set[int]:
     return routines
 
 
+def _branch_targets(ordered: list[InstructionFact], skip: InstructionFact | None = None) -> set[int]:
+    return {
+        target
+        for fact in ordered
+        if fact is not skip
+        for target in fact.flows
+        if target != fact.cpu_address + fact.length
+    }
+
+
 def _detect_subroutine_copies(
     image: MegaDriveImage, ordered: list[InstructionFact], seen: set[tuple[int, int, int]]
 ) -> list[CrossCpuCopy]:
     routines = _subroutine_copy_routines(ordered)
+    targets = _branch_targets(ordered)
     copies: list[CrossCpuCopy] = []
     for index, call in enumerate(ordered):
         if not call.mnemonic.startswith("BSR") or not routines.intersection(call.flows):
@@ -182,6 +193,9 @@ def _detect_subroutine_copies(
         destination = _nearest_write(prior, "D1")
         source = _nearest_write(prior, "A0")
         if count is None or destination is None or source is None:
+            continue
+        start = min(f.cpu_address for f in (count, destination, source))
+        if any(start < t <= call.cpu_address for t in targets):
             continue
         if source.mnemonic != "LEA":
             continue
@@ -269,6 +283,8 @@ def _end_minus_source_count(
             end = _source_address(image, previous)
             if end is None or end <= source_start:
                 return None
+            if any(previous.cpu_address < t <= subq.cpu_address for t in _branch_targets(ordered)):
+                return None
             return end - source_start - 1
     return None
 
@@ -338,6 +354,10 @@ def detect_z80_copies(image: MegaDriveImage, facts: dict[int, InstructionFact]) 
         if source_fact is None or target_fact is None or count_fact is None:
             continue
 
+        # Only the DBF back edge may bypass a register definition.
+        start = min(f.cpu_address for f in (source_fact, target_fact, count_fact))
+        if any(start < t <= loop.cpu_address for t in _branch_targets(ordered, loop)):
+            continue
         count_value = _register_constant(count_fact, count_register)
         if count_value is None:
             count_value = _end_minus_source_count(

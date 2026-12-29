@@ -807,6 +807,8 @@ class _Emulator:
                 result = factor * multiplier
             self.set_dreg(state, register, 4, result)
             self.logic_flags(state, result, 4)
+            if group == 8:
+                state.flags["V"] = None  # DIVS/DIVU can overflow.
             return [(ext, state)]
         size = (1, 2, 4)[opmode & 3]
         if opmode >= 4 and mode in (0, 1) and group != 0xB:

@@ -1021,7 +1021,7 @@ def analyze_megadrive(rom: Path, output: Path, ghidra_home: Path) -> dict[str, o
         )
         z80_facts = load_z80_ghidra_facts(z80_artifacts.facts, payload, base_address=base_address)
         dispatch_by_start = {}
-        for _ in range(4):
+        for iteration in range(5):
             discovered = discover_z80_dispatch_tables(payload, z80_facts, base_address=base_address)
             fresh = []
             for table in discovered:
@@ -1039,6 +1039,8 @@ def analyze_megadrive(rom: Path, output: Path, ghidra_home: Path) -> dict[str, o
                     fresh.append(table)
             if not fresh:
                 break
+            if iteration == 4:
+                raise AnalysisError("Z80 dispatch analysis did not converge")
             dispatch_by_start.update((table.logical_start, table) for table in fresh)
             dispatch_tables = tuple(dispatch_by_start[address] for address in sorted(dispatch_by_start))
             z80_seed_plan = z80_root / "dispatch-seeds.txt"
@@ -1071,8 +1073,6 @@ def analyze_megadrive(rom: Path, output: Path, ghidra_home: Path) -> dict[str, o
                     raise AnalysisError(
                         f"Z80 decoder ignored proven word table 0x{table.logical_start:04X}..0x{table.logical_end:04X}"
                     )
-        else:
-            raise AnalysisError("Z80 dispatch analysis did not converge")
         dispatch_tables = tuple(dispatch_by_start[address] for address in sorted(dispatch_by_start))
         dispatch_path = z80_root / "dispatch-tables.json"
         dispatch_path.write_text(
@@ -1304,7 +1304,18 @@ def emit_analyzed_megadrive(
     if image.header.rom_start:
         raise AnalysisError("Mega Drive analysis and emission require ROM start address zero")
     analysis_root = output / "analysis"
-    analysis = json.loads((analysis_root / "analysis.json").read_text(encoding="utf-8"))
+    try:
+        analysis = json.loads((analysis_root / "analysis.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError) as error:
+        raise MegaDriveEmitError("Cannot read cached analysis. Run analysis again.") from error
+    if (
+        not isinstance(analysis, dict)
+        or not isinstance(analysis.get("input"), dict)
+        or not isinstance(analysis.get("programs"), list)
+        or not all(isinstance(item, dict) for item in analysis["programs"])
+        or not any(p.get("cpu_id") == "m68k" and isinstance(p.get("instructions"), str) for p in analysis["programs"])
+    ):
+        raise MegaDriveEmitError("Incomplete cached analysis. Run analysis again.")
     if (
         analysis.get("schema") != "retrolarium.megadrive.analysis"
         or analysis.get("input", {}).get("sha256") != image.sha256

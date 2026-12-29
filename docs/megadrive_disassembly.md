@@ -33,8 +33,11 @@ The concatenated bytes must match the Z80 program input.
   backend report.
 - `analysis/pointers.json` contains versioned big-endian absolute and signed
   relative pointer candidates, evidence, contradictions and accepted status.
-- `analysis/symbols.json` contains stable `Entry_`, `Sub_`, `Loc_`, `Tbl_` and
-  `Off_` technical symbols, aliases and evidence.
+- `analysis/symbols.json` contains stable `Entry_`, `sub_`, `loc_`, `tbl_` and
+  `off_` technical symbols, aliases and evidence.
+- These initial reports describe analysis. Emission writes
+  `analysis/emitted-pointers.json` and `analysis/emitted-symbols.json`. Use the
+  paths in the project manifest when checking generated sources.
 - `analysis/cross-cpu-evidence.json` binds recovered Z80 payloads to exact ROM
   slices. An unproven byte run is not promoted to a Z80 program.
 - `assets.items` declares the cartridge header and recovered Z80 programs as
