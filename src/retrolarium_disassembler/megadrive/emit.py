@@ -1157,6 +1157,8 @@ def emit_project(
     z80_programs: tuple[tuple[str, int, dict[int, InstructionFact]], ...] = (),
     z80_dispatch_tables: tuple[tuple[Z80DispatchTable, ...], ...] = (),
 ) -> EmitResult:
+    if image.header.rom_start:
+        raise MegaDriveEmitError("Mega Drive emission requires ROM start address zero")
     root.mkdir(parents=True, exist_ok=True)
     source_root = root / "src"
     asset_root = root / "data"

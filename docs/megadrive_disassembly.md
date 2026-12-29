@@ -15,11 +15,16 @@ explicit `cpu_id` and/or `address_space`:
 (platform=megadrive, cpu_id, address_space, logical_address, physical_offset?)
 ```
 
-The cartridge ROM is big-endian 68000 input. Each statically proven Z80 copy is
-an independent little-endian Ghidra Program. A Z80 program refers to one
-`cross_cpu_evidence.edges[*].id` through `derived_from`; the edge records the
-68000 ROM source range, Z80 RAM destination range, exact payload SHA-256 and the
-68000 instructions supporting the copy inference.
+The cartridge ROM is big-endian 68000 input. Vector discovery maps logical
+addresses through the ROM start declared in the cartridge header. The Ghidra
+loader and ASL build currently require a ROM start of zero. Analysis and source
+emission reject other origins before writing output.
+
+A little-endian Z80 program can combine multiple proven copies. Its
+`derived_from` list identifies the `cross_cpu_evidence.edges[*].id` entries in
+payload order. Each edge records the 68000 ROM source range, Z80 RAM destination
+range, exact payload SHA-256 and the instructions supporting the copy inference.
+The concatenated bytes must match the Z80 program input.
 
 ## Project artifacts
 

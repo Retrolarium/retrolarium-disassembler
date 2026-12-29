@@ -33,7 +33,7 @@ from retrolarium_disassembler.z80.dispatch import Z80DispatchTable
 from megadrive.builders import cartridge
 from megadrive.builders import fact
 from megadrive.builders import word_dispatch_image
-from helpers import KIT, needs_kit, needs_kit_assemblers
+from helpers import KIT, needs_kit_assemblers
 
 if KIT:
     from retrolarium_kit.core.build_toolchains import materialize_build_toolchain
@@ -41,6 +41,28 @@ if KIT:
 
 
 class MegaDriveEmitTests(unittest.TestCase):
+    def test_nonzero_origin_preserves_vector_addresses_but_rejects_output(self):
+        from retrolarium_disassembler import AnalysisError
+        from retrolarium_disassembler.m68k.seeds import discover_vector_seeds
+        from retrolarium_disassembler.megadrive.pipeline import analyze_megadrive
+
+        data = bytearray(cartridge(size=0x800))
+        data[4:8] = (0x1200).to_bytes(4, "big")
+        data[0x1A0:0x1A4] = (0x1000).to_bytes(4, "big")
+        data[0x1A4:0x1A8] = (0x17FF).to_bytes(4, "big")
+        image = parse_megadrive(bytes(data))
+        self.assertIn((0x1200, 0x1004), {(s.address, s.source_address) for s in discover_vector_seeds(image)})
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work) / "output"
+            rom = Path(work) / "cartridge.bin"
+            rom.write_bytes(data)
+            with self.assertRaisesRegex(AnalysisError, "start address zero"):
+                analyze_megadrive(rom, root, Path(work) / "ghidra")
+            self.assertFalse(root.exists())
+            with self.assertRaisesRegex(MegaDriveEmitError, "start address zero"):
+                emit_project(root, image, {}, (), (), ())
+            self.assertFalse(root.exists())
+
     @needs_kit_assemblers
     def test_overlapping_z80_sources_build_complete_programs_emit_shared_byte_once(self):
         from retrolarium_core.contracts import _validate_megadrive_assets, ContractError
