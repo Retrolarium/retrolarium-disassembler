@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Check the installed NES loader implementation and report installed and
+  expected versions separately.
+
+- Report the tables emitted by NES and SNES projects. Keep unproven indexed
+  words and truncated pointer windows numeric.
+
 - Keep NES analysis separate from projects, preserve mirrored SNES bytes and
   discard unsupported register and branch assumptions in static analysis.
 

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import copy
 import hashlib
+import io
 import json
 import sys
 from pathlib import Path
@@ -159,12 +160,15 @@ class ToolchainUpdateTests(unittest.TestCase):
         self.tool_root = self.root / "tools"
         self.cache = self.tool_root / "cache"
         self.cache.mkdir(parents=True)
+        jar = io.BytesIO()
+        with zipfile.ZipFile(jar, "w") as archive:
+            archive.writestr("nes/NesLoader.class", b"\xca\xfe\xba\xbe")
         self.lock = {
             "schema_version": 1,
             "ghidra": self.ghidra_archive("12.1.3"),
             "nes_loader": self.archive(
                 "loader.zip",
-                {"GhidraNes/extension.properties": "name=GhidraNes\n"},
+                {"GhidraNes/extension.properties": "name=GhidraNes\n", "GhidraNes/lib/GhidraNes.jar": jar.getvalue()},
                 name="GhidraNes",
                 version="v1",
                 commit="abc",
@@ -176,7 +180,7 @@ class ToolchainUpdateTests(unittest.TestCase):
     def tearDown(self) -> None:
         self.directory.cleanup()
 
-    def archive(self, filename: str, members: dict[str, str], **fields: str) -> dict[str, object]:
+    def archive(self, filename: str, members: dict[str, str | bytes], **fields: str) -> dict[str, object]:
         path = self.cache / filename
         with zipfile.ZipFile(path, "w") as bundle:
             for member, text in members.items():

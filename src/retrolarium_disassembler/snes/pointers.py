@@ -462,6 +462,7 @@ def write_pointer_report(
     path: Path,
     image: SnesImage,
     candidates: tuple[PointerCandidate, ...],
+    emitted_ids: tuple[str, ...] | None = None,
 ) -> None:
     document = {
         "schema": "retrolarium.snes.pointers",
@@ -476,6 +477,8 @@ def write_pointer_report(
         ],
         "candidates": [candidate.as_dict() for candidate in candidates],
     }
+    if emitted_ids is not None:
+        document["emitted_ids"] = list(emitted_ids)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(
         json.dumps(document, indent=2, sort_keys=True) + "\n",

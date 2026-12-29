@@ -58,6 +58,18 @@ class BenchmarkTests(unittest.TestCase):
         oracle_path.write_text(json.dumps(oracle), encoding="utf-8")
         return report_path, oracle_path
 
+    def test_only_emitted_and_evaluated_tables_count(self):
+        with tempfile.TemporaryDirectory() as directory:
+            report, oracle = self.write_inputs(Path(directory))
+            doc = json.loads(report.read_text(encoding="utf-8"))
+            doc["emitted_ids"] = []
+            report.write_text(json.dumps(doc), encoding="utf-8")
+            truth = json.loads(oracle.read_text(encoding="utf-8"))
+            truth["pointer_tables"].append({"schema_id": "unrelated"})
+            oracle.write_text(json.dumps(truth), encoding="utf-8")
+            counts = score_pointer_report(report, oracle)["tables"]
+            self.assertEqual((counts["expected"], counts["selected"]), (1, 0))
+
     def test_scores_ranges_and_targets(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             report, oracle = self.write_inputs(Path(directory))

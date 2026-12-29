@@ -691,9 +691,9 @@ class MegaDrivePointerTests(unittest.TestCase):
             (tables[0x280], first_targets),
             (tables[0x288], second_targets),
         ):
-            self.assertEqual("accepted", table.status)
+            self.assertEqual("candidate", table.status)
             self.assertEqual(targets, tuple(entry.target for entry in table.entries))
-            self.assertIn("table_read_by_indexed_word", table.evidence)
+            self.assertIn("indexed_word_without_proven_address_use", table.evidence)
 
     def test_indexed_long_numeric_values_before_table_stay_candidate(self) -> None:
         data = bytearray(cartridge())

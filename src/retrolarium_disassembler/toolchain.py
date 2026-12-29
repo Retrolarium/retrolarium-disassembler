@@ -8,7 +8,6 @@ import os
 from pathlib import Path
 import shutil
 import stat
-import subprocess
 import time
 import urllib.request
 import zipfile
@@ -186,6 +185,20 @@ def property_value(path: Path, key: str) -> str | None:
     return None
 
 
+def _loader_implementation(extension: Path) -> Path:
+    for jar in sorted((extension.parent / "lib").glob("*.jar")):
+        try:
+            with zipfile.ZipFile(jar) as archive:
+                for name in archive.namelist():
+                    if name.lower().endswith("loader.class") and "nes" in name.lower():
+                        with archive.open(name) as stream:
+                            if stream.read(4) == b"\xca\xfe\xba\xbe":
+                                return jar
+        except (OSError, zipfile.BadZipFile):
+            continue
+    raise ToolchainError("installed NES loader has no readable loader class in lib")
+
+
 def toolchain_status(ghidra_home: Path) -> dict[str, object]:
     lock = load_lock()
     ghidra = entry(lock, "ghidra")
@@ -228,6 +241,11 @@ def toolchain_status(ghidra_home: Path) -> dict[str, object]:
         raise ToolchainError(f"Ghidra version is {actual_version}, expected {ghidra['version']}")
     if property_value(extension, "name") != loader["name"]:
         raise ToolchainError("installed NES loader identity does not match lock")
+    implementation = _loader_implementation(extension)
+    marker = read_install_marker(ghidra_home)
+    if marker is not None and marker != install_identity(ghidra=ghidra, nes_loader=loader):
+        raise ToolchainError("installed Ghidra or NES loader marker does not match lock")
+
     if property_value(snes_properties, "name") != snes_backend["name"]:
         raise ToolchainError("installed SNES backend identity does not match lock")
     if property_value(snes_properties, "retrolarium.sourceCommit") != snes_backend["commit"]:
@@ -245,7 +263,10 @@ def toolchain_status(ghidra_home: Path) -> dict[str, object]:
         "ghidra_home": str(ghidra_home.resolve()),
         "ghidra_version": actual_version,
         "nes_loader": loader["name"],
-        "nes_loader_version": loader["version"],
+        "nes_loader_version": marker["components"]["nes_loader"].get("version") if marker else None,
+        "nes_loader_expected_version": loader["version"],
+        "nes_loader_library": str(implementation),
+        "nes_loader_extension_version": property_value(extension, "version"),
         "snes_backend": snes_backend["name"],
         "snes_backend_commit": snes_backend["commit"],
         "snes_language": snes_backend["language_id"],

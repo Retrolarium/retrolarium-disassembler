@@ -243,7 +243,6 @@ def disassemble_snes(
     pointers_path = analysis_dir / "pointers.json"
     symbols_path = analysis_dir / "symbols.json"
     _write_json(state_path, analysis_manifest(analysis))
-    write_pointer_report(pointers_path, image, pointers)
     write_symbol_report(symbols_path, image, symbols)
     spc_programs, edges, assets = _extract_spc700_programs(analysis_dir, image, copies, ghidra_home)
     evidence = {
@@ -287,6 +286,7 @@ def disassemble_snes(
     analysis_path = analysis_dir / "analysis.json"
     _write_json(analysis_path, analysis_document)
     emission = emit_project(generated_dir, image, analysis, pointers, symbols)
+    write_pointer_report(pointers_path, image, pointers, emission.emitted_ids)
 
     portable_input = image_manifest(image)
     portable_input["source"] = None

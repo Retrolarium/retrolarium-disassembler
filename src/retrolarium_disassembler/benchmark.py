@@ -91,7 +91,8 @@ def select_emitted_tables(
     """Return the accepted tables the source emitter would actually place.
 
     Mega Drive reports replay the emitter's greedy non-overlapping selection;
-    other platforms emit every accepted table.
+    NES and SNES candidates are filtered by emitted IDs in new reports.
+    Legacy reports only record acceptance.
     """
     accepted = [value for value in candidates if value.get("status") == "accepted"]
     if not any(str(value.get("schema_id", "")).startswith("megadrive.") for value in candidates):
@@ -168,6 +169,7 @@ def score_pointer_report(report_path: Path, oracle_path: Path, project_path: Pat
     if not all(isinstance(value, dict) for value in expected_values + candidate_values):
         raise BenchmarkError("pointer table arrays must contain objects")
 
+    expected_values = [item for item in expected_values if item.get("schema_id") in schema_set]
     expected = {_table_key(value): value for value in expected_values}
     if len(expected) != len(expected_values):
         raise BenchmarkError("pointer oracle contains duplicate table ranges")
@@ -175,6 +177,12 @@ def score_pointer_report(report_path: Path, oracle_path: Path, project_path: Pat
         value.get("status") == "accepted" and value.get("schema_id") in schema_set for value in candidate_values
     )
     asset_ranges = _project_asset_ranges(project_path) if project_path else ()
+    emitted = report.get("emitted_ids")
+    if emitted is not None:
+        if not isinstance(emitted, list) or not all(isinstance(item, str) for item in emitted):
+            raise BenchmarkError("invalid emitted table ids")
+        emitted = set(emitted)
+        candidate_values = [item for item in candidate_values if item.get("id") in emitted]
     selected_values = [
         value for value in select_emitted_tables(candidate_values, asset_ranges) if value.get("schema_id") in schema_set
     ]

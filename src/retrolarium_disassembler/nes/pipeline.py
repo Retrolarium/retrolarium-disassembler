@@ -374,8 +374,8 @@ def disassemble_nes(
     analysis_dir = output / "analysis"
     generated_dir = output / "generated"
     facts, banks, facts_path, pointer_candidates = _analyze_with_dispatch_passes(image, analysis_dir, ghidra_home)
-    write_pointer_report(analysis_dir / "pointers.json", image, pointer_candidates)
     emission = emit_project(generated_dir, image, facts, pointer_candidates)
+    write_pointer_report(analysis_dir / "pointers.json", image, pointer_candidates, emission.emitted_ids)
     targets = prg_analysis_targets(image)
     source_units = (
         ["generated/src/prg.asm"]

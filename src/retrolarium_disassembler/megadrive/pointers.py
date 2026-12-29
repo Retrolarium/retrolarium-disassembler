@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from array import array
 from bisect import bisect_left, bisect_right
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import json
 from pathlib import Path
 import re
@@ -176,6 +176,8 @@ def _evaluate(
                 "all_targets_follow_table",
             )
         )
+    if indexed_forward_data_table and entry_size == 2 and not all_instruction_targets:
+        evidence.append("indexed_word_without_proven_address_use")
     if not referenced:
         evidence.append("scan_only_no_table_reference")
     ratio = target_starts / len(entries)
@@ -184,7 +186,7 @@ def _evaluate(
     accepted = (
         len(entries) >= MIN_ACCEPTED_ENTRIES
         and not contradictions
-        and (all_instruction_targets or indexed_forward_data_table)
+        and (all_instruction_targets or (entry_size == 4 and indexed_forward_data_table))
         and referenced
     )
     status = "accepted" if accepted else "rejected" if contradictions else "candidate"
@@ -208,6 +210,17 @@ def _evaluate(
         entries=entries,
         evidence=tuple(evidence),
         contradictions=tuple(contradictions),
+    )
+
+
+def _bounded(candidate: PointerCandidate, continues: bool) -> PointerCandidate:
+    # A speculative window is not a relocatable prefix of a longer table.
+    if len(candidate.entries) != MAX_ENTRIES or not continues:
+        return candidate
+    return replace(
+        candidate,
+        status="candidate" if candidate.status == "accepted" else candidate.status,
+        evidence=(*candidate.evidence, "scan_limit_reached_partial_range"),
     )
 
 
@@ -260,7 +273,13 @@ def _absolute_candidates(
                 indexed_long_reads,
             )
             if candidate is not None:
-                candidates.append(candidate)
+                continues = (
+                    offset + width <= len(image.data)
+                    and image.header.rom_start + offset not in referenced
+                    and not any(byte in occupied for byte in range(offset, offset + width))
+                    and _mapped(image, int.from_bytes(image.data[offset : offset + width], "big"))
+                )
+                candidates.append(_bounded(candidate, continues))
         if len(entries) < MIN_ENTRIES:
             offset = start + 2
     return candidates
@@ -361,7 +380,15 @@ def _relative_candidates(
             indexed_word_reads,
         )
         if candidate is not None:
-            candidates.append(candidate)
+            stop = scan_start + last * 2
+            continues = (
+                last < len(words)
+                and origin + stop not in referenced
+                and stop not in occupied
+                and stop + 1 not in occupied
+                and _mapped(image, (origin + stop if entry_relative else logical_start) + words[last])
+            )
+            candidates.append(_bounded(candidate, continues))
     return candidates
 
 

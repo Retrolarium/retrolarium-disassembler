@@ -25,6 +25,7 @@ class EmissionResult:
     instruction_fallback_bytes: int
     labels: int
     diagnostics: tuple[str, ...]
+    emitted_ids: tuple[str, ...] = ()
 
 
 def _hex_bytes(payload: bytes, *, indent: str = "    ") -> list[str]:
@@ -408,6 +409,7 @@ def emit_project(
     _write_makefile(output / "Makefile", bool(image.copier_header))
     result = EmissionResult(
         bank_units=tuple(units),
+        emitted_ids=tuple(item.candidate_id for item in pointers.values()),
         instruction_bytes=instruction_bytes,
         pointer_bytes=pointer_bytes,
         header_bytes=0x40,

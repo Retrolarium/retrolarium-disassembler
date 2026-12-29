@@ -100,6 +100,7 @@ class EmitResult:
     labels: int
     symbols: tuple[SymbolRecord, ...]
     diagnostics: tuple[str, ...]
+    emitted_ids: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -309,6 +310,7 @@ def prg_source(
     instruction_count = 0
     instruction_bytes = 0
     pointer_bytes = 0
+    emitted_ids = []
     raw_bytes = 0
     vector_offset = len(image.prg) - 6
     while offset < len(image.prg):
@@ -331,6 +333,7 @@ def prg_source(
             continue
         pointer_table = pointer_tables.get(offset)
         if pointer_table is not None:
+            emitted_ids.append(pointer_table.candidate_id)
             if pointer_table.schema_id == "nes.u16le":
                 for index, entry in enumerate(pointer_table.entries):
                     if index:
@@ -404,6 +407,7 @@ def prg_source(
     )
     result = EmitResult(
         instruction_count=instruction_count,
+        emitted_ids=tuple(emitted_ids),
         instruction_bytes=instruction_bytes,
         pointer_bytes=pointer_bytes,
         raw_bytes=raw_bytes,
@@ -511,6 +515,7 @@ def emit_project(
         )
     result = EmitResult(
         instruction_count=sum(item.instruction_count for item in results),
+        emitted_ids=tuple(name for item in results for name in item.emitted_ids),
         instruction_bytes=sum(item.instruction_bytes for item in results),
         pointer_bytes=sum(item.pointer_bytes for item in results),
         raw_bytes=sum(item.raw_bytes for item in results),

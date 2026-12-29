@@ -856,9 +856,14 @@ def pointer_report(image: InesImage, candidates: tuple[PointerCandidate, ...]) -
     }
 
 
-def write_pointer_report(path: Path, image: InesImage, candidates: tuple[PointerCandidate, ...]) -> None:
+def write_pointer_report(
+    path: Path, image: InesImage, candidates: tuple[PointerCandidate, ...], emitted_ids: tuple[str, ...] | None = None
+) -> None:
+    document = pointer_report(image, candidates)
+    if emitted_ids is not None:
+        document["emitted_ids"] = list(emitted_ids)
     path.write_text(
-        json.dumps(pointer_report(image, candidates), indent=2, sort_keys=True) + "\n",
+        json.dumps(document, indent=2, sort_keys=True) + "\n",
         encoding="utf-8",
         newline="\n",
     )
