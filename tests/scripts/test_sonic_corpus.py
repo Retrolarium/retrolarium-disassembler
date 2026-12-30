@@ -1,10 +1,13 @@
 from pathlib import Path
 from decimal import Decimal
 import sys
+import json
+from unittest import mock
 import tempfile
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from tools.benchmarks import sonic_corpus
 from tools.benchmarks.sonic_corpus import (
     below_source_recall_target,
     compare,
@@ -21,6 +24,25 @@ def sn_line(address, encoded, source):
 
 
 class SonicCorpusBenchmarkTests(unittest.TestCase):
+    def test_unknown_selection_is_rejected_and_chaotix_alias_is_recognized(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "manifest.json").write_text(json.dumps({"units": [{"name": "chaotix-main"}], "repositories": []}))
+            with self.assertRaisesRegex(ValueError, "unknown corpus"):
+                sonic_corpus.benchmark(root, root, root, only=frozenset({"typo"}))
+            report = sonic_corpus.benchmark(root, root, root, only=frozenset({"chaotix-main"}))
+            self.assertEqual(report["cases"], [])
+
+    def test_empty_measurement_cannot_pass_a_recall_gate(self):
+        with tempfile.TemporaryDirectory() as directory:
+            with (
+                mock.patch.object(sonic_corpus, "benchmark", return_value={"cases": []}),
+                mock.patch.object(sys, "argv", ["sonic", "--output", directory, "--minimum-source-recall", "90"]),
+                self.assertRaises(SystemExit) as failure,
+            ):
+                sonic_corpus.main()
+            self.assertEqual(failure.exception.code, 1)
+
     def test_source_recall_gate_uses_counts_without_rounding(self):
         case = {"source_emission": {"matching_instructions": 8999, "reference_instructions": 10000}}
         self.assertTrue(below_source_recall_target(case, Decimal("90")))

@@ -302,6 +302,11 @@ def benchmark(
     only: frozenset[str] = frozenset(),
 ) -> dict:
     manifest = json.loads((corpus / "manifest.json").read_text(encoding="utf-8"))
+    only = frozenset("chaotix" if name == "chaotix-main" else name for name in only)
+    names = {"chaotix" if unit["name"] == "chaotix-main" else unit["name"] for unit in manifest["units"]}
+    unknown = only - names
+    if unknown:
+        raise ValueError(f"unknown corpus cases: {', '.join(sorted(unknown))}")
     # The kit builds and verifies the generated projects.
     sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "retrolarium-kit" / "src"))
     from retrolarium_kit.core.project import build_project, verify_project
@@ -464,13 +469,16 @@ def main() -> None:
     if args.minimum_source_recall is not None and not 0 <= args.minimum_source_recall <= 100:
         parser.error("--minimum-source-recall must be between 0 and 100")
     args.output.mkdir(parents=True, exist_ok=True)
-    report = benchmark(
-        args.corpus.resolve(),
-        args.projects.resolve(),
-        args.output.resolve(),
-        cartridge_only=args.cartridge_only,
-        only=frozenset(args.only),
-    )
+    try:
+        report = benchmark(
+            args.corpus.resolve(),
+            args.projects.resolve(),
+            args.output.resolve(),
+            cartridge_only=args.cartridge_only,
+            only=frozenset(args.only),
+        )
+    except ValueError as exc:
+        parser.error(str(exc))
     print(
         json.dumps(
             [
@@ -480,6 +488,9 @@ def main() -> None:
             indent=2,
         )
     )
+    if not report["cases"]:
+        print("No eligible corpus cases were measured.", file=sys.stderr)
+        raise SystemExit(1)
     if any("error" in case for case in report["cases"]):
         raise SystemExit(1)
     if args.minimum_source_recall is not None:

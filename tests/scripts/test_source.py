@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import json
+import hashlib
+from unittest import mock
 import sys
 from pathlib import Path
 import tempfile
@@ -201,6 +203,18 @@ class SourceBenchmarkTests(unittest.TestCase):
                     encoding="utf-8",
                 )
             report = z80_instruction_comparison(root / "reference", generated, output)
+            for program in report["programs"]:
+                listing = generated / "build" / f"z80-{program['program']}.lst"
+                expected = hashlib.sha256(listing.read_bytes()).hexdigest()
+                self.assertEqual(program["source_emission"]["listings"], [{"path": str(listing), "sha256": expected}])
+                self.assertEqual(program["source_emission"]["listing_sha256"], expected)
+            (generated.parent / "retrolarium-project.json").write_text("{}")
+            (generated / "build/z80-program01.lst").unlink()
+            with mock.patch(
+                "tools.benchmarks.source.current_z80_sources", return_value=[Path("program00.s"), Path("program01.s")]
+            ):
+                missing = z80_instruction_comparison(root / "reference", generated, output)
+            self.assertEqual(len(missing["programs"][0]["source_emission"]["listings"]), 1)
 
         assert report is not None
         self.assertEqual(2, len(report["programs"]))

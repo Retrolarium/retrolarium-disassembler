@@ -460,6 +460,7 @@ def z80_instruction_comparison(reference: Path, generated: Path, output: Path) -
             listings = [generated / "build" / f"z80-{path.stem}.lst" for path in current_z80_sources(generated)]
         else:
             listings = sorted((generated / "build").glob("z80-program*.lst"))
+        contributors = []
         for source_listing in listings:
             if not source_listing.is_file():
                 continue
@@ -470,6 +471,7 @@ def z80_instruction_comparison(reference: Path, generated: Path, output: Path) -
                 if base <= address and payload[address - base : address - base + len(data)] == data
             }
             if matching:
+                contributors.append({"path": str(source_listing), "sha256": sha256(source_listing)})
                 if emitted is None:
                     emitted = {}
                 emitted.update(matching)
@@ -483,7 +485,9 @@ def z80_instruction_comparison(reference: Path, generated: Path, output: Path) -
             has_emission = True
             emitted_total += len(emitted)
             source_matched |= result.pop("_source_matches")
-            result["source_emission"]["listing_sha256"] = sha256(source_listing)
+            result["source_emission"]["listings"] = contributors
+            if len(contributors) == 1:
+                result["source_emission"]["listing_sha256"] = contributors[0]["sha256"]
         programs.append({"program": name, "generated_driver_sha256": sha256(driver), **result})
     missed = sorted(known.keys() - analyzed_addresses)
     extra = sorted(analyzed_addresses - known.keys())

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Reject unknown or empty corpus selections and record every contributing Z80
+  listing with its own hash.
+
 - Keep fixture source line endings stable, document upstream fetching, and clean
   read-only clone objects on Windows without hiding the original error.
 
