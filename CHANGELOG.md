@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Isolate QuackShot restoration attempts, retain successful receipts, and
+  replace Sega CD extractions only after complete preparation.
+
 - Reject unknown or empty corpus selections and record every contributing Z80
   listing with its own hash.
 

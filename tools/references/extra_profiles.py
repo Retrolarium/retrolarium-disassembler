@@ -1269,7 +1269,10 @@ def prepare_profile(name: str, refs: Path, dest: Path, pool: list[Candidate], se
         record["url"] = _git(checkout, "remote", "get-url", "origin")
         if record["commit"] != profile.commit:
             raise ValueError(f"checkout is at {record['commit']}, profile is pinned to {profile.commit}")
-        ctx = Context(refs, checkout, root, dest, pool, settings, record)
+        # Restoration requires an empty destination. Keep each attempt's
+        # artifacts separate so a failed retry cannot invalidate old receipts.
+        work = Path(tempfile.mkdtemp(prefix="quackshot-", dir=dest)) if profile.family == "quackshot-restored" else dest
+        ctx = Context(refs, checkout, root, work, pool, settings, record)
         with option_overrides(root, profile.overrides, checkout=checkout) as applied:
             if applied:
                 record["source_overrides"] = applied
@@ -1279,7 +1282,13 @@ def prepare_profile(name: str, refs: Path, dest: Path, pool: list[Candidate], se
         record.update(status="unsupported", error=str(exc))
     except (ValueError, OSError, RuntimeError, subprocess.SubprocessError) as exc:
         record.update(status="blocked", error=str(exc))
-    (dest / "result.json").write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
+    previous = dest / "result.json"
+    if profile.family == "quackshot-restored":
+        prior = json.loads(previous.read_text(encoding="utf-8")) if previous.is_file() else {}
+        success = record if record.get("status") == "verified-original" else prior
+        if success.get("status") == "verified-original":
+            (dest / "last-success.json").write_text(json.dumps(success, indent=2) + "\n", encoding="utf-8")
+    previous.write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
     return record
 
 

@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import argparse
+import os
 from pathlib import Path
 import re
 import shutil
 import subprocess
+import tempfile
 
 
 SYNC = b"\0" + b"\xff" * 10 + b"\0"
@@ -57,31 +59,64 @@ def main() -> None:
     if not sevenzip.is_file():
         parser.error("7z not found; pass --sevenzip")
     output = args.output.resolve()
-    cue = output / "disc.cue"
-    iso = output / "disc.iso"
-    if not args.force and (cue.exists() or iso.exists()):
-        parser.error(f"extraction already exists in {output}; use --force to replace it")
-    output.mkdir(parents=True, exist_ok=True)
+    if output == output.parent or chd.is_relative_to(output):
+        parser.error("output must be a separate extraction directory")
+    if output.exists():
+        entries = list(output.iterdir())
+        if entries and not args.force:
+            parser.error(f"extraction already exists in {output}; use --force to replace it")
+        if any(
+            path.name not in {"disc.cue", "disc.iso", "disc-files"}
+            and not re.fullmatch(r"disc-track\d+\.bin", path.name)
+            for path in entries
+        ):
+            parser.error("output contains files outside the extraction; choose a separate directory")
+    output.parent.mkdir(parents=True, exist_ok=True)
     subprocess.run([str(chdman.resolve()), "verify", "-i", str(chd)], check=True)
-    command = [
-        str(chdman.resolve()),
-        "extractcd",
-        "-i",
-        str(chd),
-        "-o",
-        str(cue),
-        "-ob",
-        str(output / "disc-track%t.bin"),
-        "-sb",
-    ]
-    if args.force:
-        command.append("-f")
-    subprocess.run(command, check=True)
-    sectors = mode1_raw_to_iso(data_track_from_cue(cue), iso)
-    files = output / "disc-files"
-    files.mkdir(exist_ok=True)
-    subprocess.run([str(sevenzip.resolve()), "x", "-y", f"-o{files}", str(iso)], check=True)
-    print(f"Extracted {sectors} data sectors and {len(list(files.rglob('*')))} disc entries to {output}")
+    with tempfile.TemporaryDirectory(prefix=".disc-extract-", dir=output.parent) as temporary:
+        root = Path(temporary).resolve()
+        staging = root / "new"
+        staging.mkdir()
+        cue, iso = staging / "disc.cue", staging / "disc.iso"
+        subprocess.run(
+            [
+                str(chdman.resolve()),
+                "extractcd",
+                "-i",
+                str(chd),
+                "-o",
+                str(cue),
+                "-ob",
+                str(staging / "disc-track%t.bin"),
+                "-sb",
+            ],
+            check=True,
+        )
+        sectors = mode1_raw_to_iso(data_track_from_cue(cue), iso)
+        files = staging / "disc-files"
+        files.mkdir()
+        subprocess.run([str(sevenzip.resolve()), "x", "-y", f"-o{files}", str(iso)], check=True)
+        count = len(list(files.rglob("*")))
+        backup = None
+        if output.exists():
+            backup = Path(tempfile.mkdtemp(prefix=".disc-previous-", dir=output.parent)).resolve()
+            backup.rmdir()
+            os.replace(output, backup)
+        try:
+            os.replace(staging, output)
+        except OSError as failure:
+            if backup is not None:
+                try:
+                    os.replace(backup, output)
+                except OSError as restore:
+                    failure.add_note(f"previous extraction retained at {backup}; restore failed: {restore}")
+            raise
+        if backup is not None:
+            # Verify the exact absolute temporary path before recursive cleanup.
+            if backup.parent != output.parent or backup == output:
+                raise ValueError(f"unexpected backup path: {backup}")
+            shutil.rmtree(backup)
+    print(f"Extracted {sectors} data sectors and {count} disc entries to {output}")
 
 
 if __name__ == "__main__":

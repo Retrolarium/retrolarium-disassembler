@@ -402,6 +402,43 @@ class ProfileTableTests(unittest.TestCase):
             self.assertEqual([], result["supplied_revisions"])
         self.assertIn("85e8d0a4fac591b25b77c35680ac4175976f251b", TJE_SHA1)
 
+    def test_quackshot_retries_use_new_artifacts_and_preserve_success(self):
+        from tools.references import extra_profiles
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            profile = PROFILES["quackshot-rev01-header"]
+            attempts = []
+
+            def build(profile, ctx):
+                self.assertFalse((ctx.dest / "restoration").exists())
+                (ctx.dest / "restoration").mkdir()
+                attempts.append(ctx.dest)
+                return object()
+
+            def finish(profile, ctx, built):
+                ctx.record.update(status="verified-original", binary=str(ctx.dest / "upstream.bin"))
+
+            def git(checkout, *arguments):
+                return profile.commit if arguments[0] == "rev-parse" else "test-url"
+
+            with (
+                patch.object(extra_profiles, "_git", side_effect=git),
+                patch.object(extra_profiles, "option_overrides", return_value=contextlib.nullcontext([])),
+                patch.dict(extra_profiles.FAMILIES, {"quackshot-restored": build}),
+                patch.object(extra_profiles, "finish", side_effect=finish),
+            ):
+                first = prepare_profile("quackshot-rev01-header", root, root / "out", [], {})
+                second = prepare_profile("quackshot-rev01-header", root, root / "out", [], {})
+                self.assertEqual(second["status"], "verified-original")
+                self.assertNotEqual(attempts[0], attempts[1])
+                with patch.object(extra_profiles, "finish", side_effect=ValueError("assembler failed")):
+                    failed = prepare_profile("quackshot-rev01-header", root, root / "out", [], {})
+            self.assertEqual(failed["status"], "blocked")
+            saved = json.loads((root / "out/last-success.json").read_text())
+            self.assertEqual(saved, second)
+            self.assertNotEqual(first["binary"], second["binary"])
+
     def test_missing_checkout_is_blocked_not_accepted(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
