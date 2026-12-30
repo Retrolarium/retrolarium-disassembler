@@ -12,6 +12,8 @@ jobs:
   test:
     name: Unit tests (${{ matrix.os }}, Python ${{ matrix.python }})
     runs-on: ${{ matrix.os }}
+    env:
+      STOPWORDS_LIST: ${{ secrets.RETROLARIUM_STOPWORDS }}
     strategy:
       fail-fast: false
       matrix:
@@ -51,3 +53,8 @@ jobs:
         run: |
           import subprocess, sys
           subprocess.run([sys.executable, "tools/test.py", "--suite", "python"], check=True)
+      - name: Repository guard integration
+        if: env.STOPWORDS_LIST != '' && matrix.os == 'ubuntu-latest' && matrix.python == '3.13'
+        run: |
+          import subprocess, sys
+          subprocess.run([sys.executable, "tools/test.py", "--suite", "integration", "--group", "repository-guards"], check=True)

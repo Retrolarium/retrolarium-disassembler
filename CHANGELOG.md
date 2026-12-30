@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Select built-assembler and real Ghidra integrations separately from
+  self-contained Python tests.
+
 - Isolate QuackShot restoration attempts, retain successful receipts, and
   replace Sega CD extractions only after complete preparation.
 

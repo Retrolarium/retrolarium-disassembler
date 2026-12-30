@@ -1,0 +1,31 @@
+{
+  "schema": "retrolarium.test-integrations",
+  "schema_version": 1,
+  "groups": {
+    "assemblers": {
+      "description": "Sibling Kit with assembler payloads built for this host.",
+      "tests": [
+        "megadrive.test_contracts.MegaDriveContractTests.test_bundled_runner_builds_as_source_without_docker",
+        "megadrive.test_emit.MegaDriveEmitTests.test_overlapping_z80_sources_build_complete_programs_emit_shared_byte_once",
+        "megadrive.test_emit.MegaDriveEmitTests.test_nonzero_z80_payload_rebuilds_without_ram_address_prefix",
+        "megadrive.test_emit.MegaDriveEmitTests.test_ff_tail_uses_org_and_rebuilds_exactly",
+        "megadrive.test_emit.MegaDriveEmitTests.test_emits_modules_relocatable_tables_and_z80_include",
+        "nes.test_disassembly.DisassemblyTests.test_project_externalizes_container_and_chr",
+        "snes.test_project.SnesProjectTests.test_bundled_runner_builds_generated_snes_without_docker"
+      ],
+      "platform_skips": ["bundled PE smoke runs on Windows"]
+    },
+    "ghidra": {
+      "description": "Real Ghidra smoke; set RETROLARIUM_RUN_GHIDRA_TESTS=1 and prepare the pinned Ghidra installation.",
+      "tests": [
+        "ghidra.test_fallthrough_integration.*",
+        "ghidra.test_planned_restore_integration.*",
+        "ghidra.test_returning_restore_integration.*"
+      ]
+    },
+    "repository-guards": {
+      "description": "GitHub-only repository/history guards with explicit STOPWORDS_LIST or RETROLARIUM_STOPWORDS.",
+      "tests": ["test_game_names.StopWordsTests.*"]
+    }
+  }
+}

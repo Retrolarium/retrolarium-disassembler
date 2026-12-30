@@ -552,24 +552,57 @@ python tools/test.py --suite checks
 python tools/test.py --suite checks --format --history
 ```
 
-The default runs all tests this product has. Core and Studio also build and run
-their native tests with CMake and a host C++ compiler. The Kit and Disassembler
-have Python suites. `--suite python` needs no compiler or Qt. Repository guards
-and formatting are separate opt-in checks. The test runner explicitly excludes
-the PowerShell formatter, so it never probes or starts PowerShell. The other
-formatters retain their own language-specific tools; the separate `make format`
-command still supports PowerShell files. A private stop-word list comes from
-`RETROLARIUM_STOPWORDS`, an ancestor `.stopwords`, or CI's `STOPWORDS_LIST`. A
-missing unconfigured list is reported as skipped; a configured missing file
-fails. `--history` still checks historical objects.
+The default runs this product's regular tests. External integrations are
+selected separately by the declarations in `tests/integrations.json`. Core and
+Studio also build and run their native tests with CMake and a host C++ compiler.
+The Kit and Disassembler have Python suites. `--suite python` needs no compiler
+or Qt. Repository guards and formatting are separate opt-in checks. The test
+runner explicitly excludes the PowerShell formatter, so it never probes or
+starts PowerShell. The other formatters retain their own language-specific
+tools; the separate `make format` command still supports PowerShell files. A
+private stop-word list comes from `RETROLARIUM_STOPWORDS`, an ancestor
+`.stopwords`, or CI's `STOPWORDS_LIST`. A missing unconfigured list is reported
+as skipped; a configured missing file fails. `--history` still checks historical
+objects.
 
-Native test failures and timeouts fail the command. Missing game fixtures and a
-test's exit code 77 count as skips, never passes. Missing executables or tracked
-repository fixtures are failures. `--game-sources PATH` selects the prepared
-game repositories; paths with spaces work without shell quoting inside the
-runner. `--jobs`, `--config` and `--build-dir` control CMake. Windows, POSIX and
-filesystem-specific assertions still run on their own platforms; the common
-runner does not pretend another host has those APIs.
+Native test failures and timeouts fail the command. Prepared-game cases are not
+registered by default. `--suite native --game-sources PATH` explicitly selects
+them; missing requested game fixtures or exit 77 then fail. Other
+platform-specific exit 77 cases remain skips. Missing executables or tracked
+repository fixtures are failures. Paths with spaces work without shell quoting
+inside the runner. `--jobs`, `--config` and `--build-dir` control CMake.
+Windows, POSIX and filesystem-specific assertions still run on their own
+platforms; the common runner does not pretend another host has those APIs.
+
+### Explicit external integrations
+
+`--suite python` selects self-contained Python checks, including tests using
+synthetic fixtures in Git. It does not import entirely external test modules or
+discover neighbouring game repositories. Ambient game-source/physics-ROM
+settings do not enable game tests in a regular run.
+
+Use the manifest's named groups explicitly:
+
+```text
+python tools/test.py --suite integration --group assemblers
+python tools/test.py --suite integration --group ghidra
+```
+
+Repeat `--group` to select several groups. A selected integration that lacks its
+inputs or tool fails the command rather than reporting a successful run with
+missing coverage. Only the group's explicitly declared platform skips are
+accepted; an entirely skipped or empty selection fails.
+
+The manifest describes each group's prerequisites. Core's native suite supplies
+its built `rlcore` for the CLI round trips. Kit game tests require an explicit
+`RETROLARIUM_GAME_SOURCES`/`--game-sources` root; the Castle original-ROM checks
+also use `RETROLARIUM_CASTLE_PHYSICS_ROMS`. MAME uses `RETROLARIUM_MAME`; the
+real Ghidra smoke retains `RETROLARIUM_RUN_GHIDRA_TESTS=1`. Keep ROMs, extracted
+data, recordings and integration reports outside Git.
+
+The `repository-guards` group, where declared, uses the private CI stop-word
+configuration and runs only on GitHub. Security/ACL/race suites remain subject
+to the same GitHub-only policy.
 
 ## Core and Kit revisions in CI
 
