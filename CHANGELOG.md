@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Discard indirect dispatch proofs after memory mutations and preserve SNES
+  accumulator facts across memory-only operations.
+
+- Compare current Z80 analysis programs and phased listings at their logical
+  addresses. Keep synthetic fixture outputs owned by the Linux caller.
+
 - Preserve NES branch offsets across mirrors and check Mega Drive Z80 copy
   counts and complete program sizes in container builds.
 
