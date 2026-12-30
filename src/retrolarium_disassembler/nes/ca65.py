@@ -251,16 +251,20 @@ def format_instruction(fact: InstructionFact, image: InesImage, labels: dict[int
     operand = numeric_operand(fact)
     direct = fact.mnemonic in DIRECT_CONTROL and not (fact.mnemonic == "JMP" and operand.startswith("("))
     internal_flows = [target for target in fact.flows if internal_address(image, target)]
-    if fact.mnemonic in BRANCHES and len(internal_flows) == 1 and internal_flows[0] < canonical_prg_start(image):
-        # A low mirror alias is absolute, but the code is linked high.
+    if fact.mnemonic in BRANCHES and len(internal_flows) == 1:
+        target = internal_flows[0]
+        # At a mirror boundary either end may move relative to the other
+        # when the physical PRG is linked at its canonical address.
         operand = relative_branch_operand(fact)
+        delta = 2 + int.from_bytes(fact.raw[1:], "little", signed=True)
+        if (
+            target in labels
+            and target >= canonical_prg_start(image)
+            and cpu_to_prg_offset(image, target) - fact.physical_offset == delta
+        ):
+            operand = labels[target]
     elif direct and len(internal_flows) == 1 and internal_flows[0] in labels:
         operand = labels[internal_flows[0]]
-    elif fact.mnemonic in BRANCHES and len(internal_flows) == 1:
-        # A legal 6502 branch may target a byte inside another decoded
-        # instruction. Such a byte cannot own a ca65 label, so preserve the
-        # encoded displacement with a relocatable expression instead.
-        operand = relative_branch_operand(fact)
     elif not direct:
         match = DIRECT_ADDRESS_RE.fullmatch(operand)
         if match is not None:

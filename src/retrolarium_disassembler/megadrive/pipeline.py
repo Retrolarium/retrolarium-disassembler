@@ -1206,6 +1206,9 @@ def _container_script(z80_builds: Sequence[Mapping[str, str]]) -> str:
             f"rm -f {item['object']} {item['output']}",
             f"asl -xx -n -q -A -L -U -i . -o {item['object']} {item['source']}",
             f"p2bin {item['object']} {item['output']} -p=FF",
+            # A sliced BINCLUDE or fully shared program can
+            # otherwise hide extra output beyond the declared ROM span.
+            f"""test "$(wc -c < {item["output"]})" -eq {int(item["rom_size"])}""",
         ]
         for previous in z80_builds[:index]:
             start, other = int(item["rom_offset"]), int(previous["rom_offset"])

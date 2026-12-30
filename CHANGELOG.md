@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Preserve NES branch offsets across mirrors and check Mega Drive Z80 copy
+  counts and complete program sizes in container builds.
+
 - Link HiROM segments at canonical CPU addresses and keep conflicting
   instruction aliases as raw bytes.
 

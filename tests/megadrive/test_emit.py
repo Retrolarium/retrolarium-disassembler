@@ -111,6 +111,10 @@ class MegaDriveEmitTests(unittest.TestCase):
             from retrolarium_disassembler.megadrive.pipeline import _container_script
 
             script = _container_script(result.z80_builds)
+            for i, size in enumerate((4, 4, 2)):
+                check = f'test "$(wc -c < build/z80-program{i:02d}.bin)" -eq {size}'
+                self.assertIn(check, script)
+                self.assertLess(script.index(check), script.index("build/main.p"))
             self.assertIn("cmp -n 1 build/z80-program00.bin build/z80-program01.bin 3 0", script)
             self.assertIn("cmp -n 2 build/z80-program00.bin build/z80-program02.bin 2 0", script)
             _validate_megadrive_assets(

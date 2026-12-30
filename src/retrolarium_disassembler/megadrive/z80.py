@@ -367,6 +367,10 @@ def detect_z80_copies(image: MegaDriveImage, facts: dict[int, InstructionFact]) 
             continue
         count_value = _register_constant(count_fact, count_register)
         if count_value is None:
+            # The address used by SUB.L must still be the one that feeds
+            # MOVE.B. A later LEA changes the source, not the DBF count.
+            if source_fact.cpu_address > count_fact.cpu_address:
+                continue
             count_value = _end_minus_source_count(
                 image,
                 ordered,

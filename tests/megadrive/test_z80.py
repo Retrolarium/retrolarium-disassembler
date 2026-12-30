@@ -142,6 +142,14 @@ class MegaDriveZ80Tests(unittest.TestCase):
         )
         (copy,) = detect_z80_copies(image, {item.physical_offset: item for item in sequence})
         self.assertEqual((0x280, 0x2BF, 0, 0x40), (copy.source_start, copy.source_end, copy.target_start, copy.size))
+        # Repointing A0 after the subtraction leaves the old count in D0.
+        changed = sequence[:5] + (
+            fact(0x212, "LEA", "(0x2a0).l|A0"),
+            fact(0x218, "LEA", "(0xa00000).l|A1"),
+            fact(0x21E, "MOVE.B", "(A0)+|(A1)+"),
+            fact(0x220, "DBF", "D0w|0x0000021e", flows=(0x21E,)),
+        )
+        self.assertEqual((), detect_z80_copies(image, {item.physical_offset: item for item in changed}))
         # The subtracted register must be the copy source.
         broken = tuple(replace(item, operands="A2|D0") if item.cpu_address == 0x20E else item for item in sequence)
         self.assertEqual((), detect_z80_copies(image, {item.physical_offset: item for item in broken}))

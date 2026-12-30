@@ -23,7 +23,7 @@ from retrolarium_disassembler.nes.pipeline import (
 )
 from retrolarium_disassembler.verify import VerificationError, verify_exact
 from retrolarium_disassembler.nes.pointers import detect_banked_pointer_candidates
-from helpers import KIT, needs_kit, needs_kit_assemblers, nrom16_image, write_facts
+from helpers import KIT, needs_kit_assemblers, nrom16_image, write_facts
 
 if KIT:
     from retrolarium_kit.core.build_toolchains import materialize_build_toolchain
@@ -154,6 +154,20 @@ class DisassemblyTests(unittest.TestCase):
                     suite,
                 )
                 self.assertEqual(image.data, rebuilt.read_bytes())
+
+    def test_branch_from_low_mirror_into_canonical_prg(self):
+        rom = bytearray(nrom16_image())
+        rom[16 + 0x3FF0 : 16 + 0x3FF2] = bytes.fromhex("D0 10")
+        image = parse_ines(bytes(rom))
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "facts.tsv"
+            path.write_text(
+                "block\tspace\taddress\tlength\tbytes\tmnemonic\toperands\tflows\tflow_type\tsymbol\tfunction\n"
+                "PRG0\tPRG0\tBFF0\t2\tD0 10\tBNE\t0xc002\tPRG0::c002\tCONDITIONAL_JUMP\t\t\n",
+                encoding="utf-8",
+            )
+            source, _ = prg_source(image, load_ghidra_facts(path, image))
+        self.assertIn("BNE * + 18", source)
 
     def test_branch_into_instruction_uses_relocatable_expression(self) -> None:
         rom = bytearray(nrom16_image())
