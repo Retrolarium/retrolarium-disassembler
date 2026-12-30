@@ -39,6 +39,14 @@ def image_with_code(code: bytes):
 
 
 class SnesAnalysisTests(unittest.TestCase):
+    def test_known_carry_prunes_impossible_width_change(self):
+        for code in ("18 FB B0 02 C2 20 A9 12 DB", "38 90 02 A9 12 DB C2 20 DB"):
+            result = analyze_snes(image_with_code(bytes.fromhex(code)))
+            self.assertFalse(any(d.kind == "ambiguous-width" for d in result.diagnostics))
+            self.assertTrue(any(i.mnemonic == "LDA" and i.length == 2 for i in result.instructions))
+            branch = next(i for i in result.instructions if i.mnemonic in {"BCC", "BCS"})
+            self.assertEqual(len(branch.flows), 2)
+
     def test_memory_increment_preserves_accumulator_for_tcd(self):
         result = analyze_snes(image_with_code(bytes.fromhex("18 FB C2 20 A9 34 12 E6 20 5B 00")))
         transfer = next(i for i in result.instructions if i.mnemonic == "TCD")

@@ -41,6 +41,11 @@ if KIT:
 
 
 class MegaDriveEmitTests(unittest.TestCase):
+    def test_undocumented_shift_stays_literal_in_z80_mode(self):
+        for opcode in range(0x30, 0x38):
+            self.assertIsNone(_z80_asm(bytes((0xCB, opcode)), 0))
+        self.assertEqual(_z80_asm(bytes((0xCB, 0x38)), 0), "srl b")
+
     def test_nonzero_origin_preserves_vector_addresses_but_rejects_output(self):
         from retrolarium_disassembler import AnalysisError
         from retrolarium_disassembler.m68k.seeds import discover_vector_seeds

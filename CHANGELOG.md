@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Prune impossible SNES carry branches and keep undocumented Z80 shifts as
+  literal bytes for the pinned assembler.
+
 - Discard indirect dispatch proofs after memory mutations and preserve SNES
   accumulator facts across memory-only operations.
 

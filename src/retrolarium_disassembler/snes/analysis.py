@@ -358,6 +358,14 @@ def _flows(address: int, mnemonic: str, mode: str, raw: bytes) -> tuple[Flow, ..
     return (Flow("fallthrough", fallthrough),)
 
 
+def _reachable_flows(mnemonic: str, state: CpuState, flows: tuple[Flow, ...]) -> tuple[Flow, ...]:
+    if mnemonic in {"BCC", "BCS"} and state.carry is not None:
+        taken = state.carry == (1 if mnemonic == "BCS" else 0)
+        excluded = "fallthrough" if taken else "branch"
+        return tuple(flow for flow in flows if flow.kind != excluded)
+    return flows
+
+
 def instruction_offsets(image: SnesImage, address: int, length: int) -> tuple[int, ...]:
     """Fetch wraps inside PBR. Adjacent CPU addresses can map to distant ROM bytes."""
     return tuple(snes_to_rom_offset(image, (address & 0xFF0000) | ((address + i) & 0xFFFF)) for i in range(length))
@@ -424,7 +432,7 @@ def _call_summaries(
                 continue
             stack.extend(
                 flow.target
-                for flow in instruction.flows
+                for flow in _reachable_flows(instruction.mnemonic, instruction.state_before, instruction.flows)
                 if flow.kind in {"branch", "fallthrough", "jump"} and flow.target is not None
             )
         return seen
@@ -433,7 +441,7 @@ def _call_summaries(
         flow.target
         for instruction in instructions.values()
         if instruction.mnemonic in {"JSR", "JSL"}
-        for flow in instruction.flows
+        for flow in _reachable_flows(instruction.mnemonic, instruction.state_before, instruction.flows)
         if flow.kind == "call" and flow.target is not None
     }
     # Collect local effects once. Propagate them backwards along call
@@ -457,16 +465,19 @@ def _call_summaries(
             # branch leaves the known body (for example a tail dispatch).
             if any(
                 flow.kind in {"jump", "branch", "fallthrough"} and flow.target not in instructions
-                for flow in instruction.flows
+                for flow in _reachable_flows(instruction.mnemonic, instruction.state_before, instruction.flows)
             ):
                 incomplete.add(entry)
-            if any(flow.kind == "call" and flow.target is None for flow in instruction.flows):
+            if any(
+                flow.kind == "call" and flow.target is None
+                for flow in _reachable_flows(instruction.mnemonic, instruction.state_before, instruction.flows)
+            ):
                 changed[entry].update(_CALLEE_CHANGES)
             if instruction.mnemonic in {"BRK", "COP", "RTI"}:
                 incomplete.add(entry)
             if instruction.mnemonic in _RETURNS:
                 returns[entry].append(instruction.state_after)
-            for flow in instruction.flows:
+            for flow in _reachable_flows(instruction.mnemonic, instruction.state_before, instruction.flows):
                 if flow.kind == "call" and flow.target is not None:
                     callers[flow.target].add(entry)
 
@@ -621,7 +632,7 @@ def analyze_snes(
                 after,
                 flows,
             )
-            for flow in flows:
+            for flow in _reachable_flows(mnemonic, incoming, flows):
                 if flow.target is None or flow.kind == "terminate":
                     if flow.target is None and flow.kind in {"call", "jump"}:
                         diagnose(

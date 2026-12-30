@@ -871,6 +871,9 @@ def _z80_asm(raw: bytes, address: int) -> str | None:
         if opcode in immediate:
             return f"{immediate[opcode]}${value:02X}"
         if opcode == 0xCB:
+            if 0x30 <= value <= 0x37:
+                # The pinned ASL's Z80 mode excludes undocumented SLL.
+                return None
             register = registers[value & 7]
             if value < 0x40:
                 operation = ("rlc", "rrc", "rl", "rr", "sla", "sra", "sll", "srl")[value >> 3]
