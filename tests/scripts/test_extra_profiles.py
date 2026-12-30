@@ -36,9 +36,6 @@ from tools.references.prepare_extra import PROFILES as FIRST_BATCH
 from tools.benchmarks.source import read_listing
 
 
-REFERENCES = Path(__file__).resolve().parents[3] / "references"
-
-
 def make_rom(serial="GM 00001234-00", region="JUE", size=0x1000, *, valid=True, swap=False, patch=None):
     data = bytearray(size)
     body = bytes(range(256)) * (size // 256 + 1)
@@ -238,16 +235,31 @@ class UpstreamConfigurationTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "duplicate"):
             parse_simple_yaml("A:\n    B: 1\n    B: 2\n")
 
-    @unittest.skipUnless((REFERENCES / "landstalker_disasm/build.yaml").is_file(), "reference checkout absent")
-    def test_pinned_landstalker_profiles_match_build_scripts(self):
-        root = REFERENCES / "landstalker_disasm"
-        japanese = landstalker_build(root, "JP")
-        self.assertEqual("landstalker_jp.asm", japanese["source"])
-        self.assertEqual(
-            ("1", "0", "1"), tuple(japanese["defines"][key] for key in ("REGION", "FIX_COLL_1", "REFRESH_GOLD_CTR"))
+    def test_build_yaml_variants_keep_their_own_definitions(self):
+        # Synthetic build options exercise the adapter without an upstream checkout.
+        text = (
+            "Builds:\n    JP:\n        Source: probe_jp.asm\n"
+            "        Buildopts: /p /d\n        Defines:\n"
+            "            REGION: 1\n            EXPANDED: 0\n"
+            "            FIX_COLL_1: 0\n            REFRESH_GOLD_CTR: 1\n"
+            "    DE:\n        Source: probe_de.asm\n        Buildopts: /p\n"
+            "        Defines:\n            REGION: 4\n            EXPANDED: 0\n"
+            "            REFRESH_GOLD_CTR: 0\n"
         )
-        german = landstalker_build(root, "DE")
-        self.assertEqual(("4", "0"), (german["defines"]["REGION"], german["defines"]["REFRESH_GOLD_CTR"]))
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "build.yaml").write_text(text, encoding="utf-8")
+            japanese = landstalker_build(root, "JP")
+            self.assertEqual("probe_jp.asm", japanese["source"])
+            self.assertEqual("/p /d", japanese["buildopts"])
+            self.assertEqual(
+                {"REGION": "1", "EXPANDED": "0", "FIX_COLL_1": "0", "REFRESH_GOLD_CTR": "1"},
+                japanese["defines"],
+            )
+            german = landstalker_build(root, "DE")
+            self.assertEqual("probe_de.asm", german["source"])
+            self.assertEqual("/p", german["buildopts"])
+            self.assertEqual({"REGION": "4", "EXPANDED": "0", "REFRESH_GOLD_CTR": "0"}, german["defines"])
 
     def test_quackshot_level_name_conversion(self):
         table = {"A": 11, "0": 1, " ": 59}
