@@ -39,6 +39,11 @@ def image_with_code(code: bytes):
 
 
 class SnesAnalysisTests(unittest.TestCase):
+    def test_memory_increment_preserves_accumulator_for_tcd(self):
+        result = analyze_snes(image_with_code(bytes.fromhex("18 FB C2 20 A9 34 12 E6 20 5B 00")))
+        transfer = next(i for i in result.instructions if i.mnemonic == "TCD")
+        self.assertEqual(0x1234, transfer.state_after.direct_page)
+
     def test_stack_relative_store_changes_pushed_bank(self):
         image = image_with_code(bytes.fromhex("4B A9 12 83 01 AB DB"))
         pull = next(i for i in analyze_snes(image).instructions if i.mnemonic == "PLB")

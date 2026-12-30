@@ -309,12 +309,19 @@ def _apply_state(mnemonic: str, mode: str, raw: bytes, state: CpuState) -> CpuSt
             previous = result.accumulator
             accumulator = None if previous is None else (previous & 0xFF00) | value
             result = replace(result, accumulator=accumulator, accumulator_low=value)
-    elif mnemonic in _ACCUMULATOR_WRITES and mnemonic not in {"TCD", "TDC"}:
+    elif (
+        mnemonic in _ACCUMULATOR_WRITES
+        and mnemonic not in {"TCD", "TDC"}
+        and not (mnemonic in {"INC", "DEC", "ASL", "LSR", "ROL", "ROR"} and mode != "acc")
+    ):
         result = replace(result, accumulator=None)
     if result.accumulator is not None:
         result = replace(result, accumulator_low=result.accumulator & 255)
     elif mnemonic == "TDC" or (
-        mnemonic in _ACCUMULATOR_WRITES and not (mnemonic == "LDA" and mode == "immM") and mnemonic != "TCD"
+        not (mnemonic in {"INC", "DEC", "ASL", "LSR", "ROL", "ROR"} and mode != "acc")
+        and mnemonic in _ACCUMULATOR_WRITES
+        and not (mnemonic == "LDA" and mode == "immM")
+        and mnemonic != "TCD"
     ):
         result = replace(result, accumulator_low=None)
     return result

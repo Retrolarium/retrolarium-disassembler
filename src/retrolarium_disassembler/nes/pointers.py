@@ -209,6 +209,9 @@ def _dispatch_pairs(image: InesImage, facts: dict[int, InstructionFact]) -> dict
                 slot = len(sources)  # last byte pushed is the low byte
             else:
                 if item.raw[0] not in {0x85, 0x8D, 0x86, 0x8E, 0x84, 0x8C}:
+                    # Any memory read-modify-write may change the vector.
+                    if item.mnemonic.upper() in {"INC", "DEC", "ASL", "LSR", "ROL", "ROR"} and len(item.raw) > 1:
+                        break
                     continue
                 address = int.from_bytes(item.raw[1:], "little")
                 if address not in (vector, high):

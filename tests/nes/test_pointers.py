@@ -196,6 +196,26 @@ class PointerDetectionTests(unittest.TestCase):
             )
             return load_ghidra_facts(facts_path, image)
 
+    def test_modified_indirect_vector_is_not_a_dispatch_proof(self):
+        image = self._dispatch_image(
+            "BD 00 C1 85 00 BD 01 C1 85 01 E6 01 6C 00 00",
+            {0x100: "30 C0 10 C0 40 C0 20 C0"},
+        )
+        records = [
+            (0, "BD 00 C1", "LDA", "0xc100,X", "FALL_THROUGH"),
+            (3, "85 00", "STA", "0x0000", "FALL_THROUGH"),
+            (5, "BD 01 C1", "LDA", "0xc101,X", "FALL_THROUGH"),
+            (8, "85 01", "STA", "0x0001", "FALL_THROUGH"),
+            (10, "E6 01", "INC", "0x0001", "FALL_THROUGH"),
+            (12, "6C 00 00", "JMP", "(0x0000)", "COMPUTED_JUMP"),
+        ]
+        rows = "".join(
+            f"PRG0\tPRG0\t{0xC000 + offset:04X}\t{len(raw.split())}\t{raw}\t{name}\t{operand}\t\t{flow}\t\t\n"
+            for offset, raw, name, operand, flow in records
+        )
+        candidates = detect_pointer_candidates(image, self._load(image, rows))
+        self.assertFalse(any("dispatch_reference=jmp_indirect" in c.evidence for c in candidates))
+
     def test_unordered_table_with_indirect_jump_dispatch_is_accepted(self) -> None:
         image = self._dispatch_image(
             "BD 00 C1 85 00 BD 01 C1 85 01 6C 00 00",
