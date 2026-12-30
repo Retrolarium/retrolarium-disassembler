@@ -187,6 +187,7 @@ def read_listing(
     hex_width: int = 4,
     listed_bytes: int | None = M68K_LISTED_BYTES,
     maximum_length: int = M68K_MAXIMUM_INSTRUCTION,
+    address_base: int = 0,
 ) -> tuple[dict[int, bytes], frozenset[int]]:
     """Read byte-proven instructions and the addresses whose length is unknown.
 
@@ -223,7 +224,7 @@ def read_listing(
         if not MNEMONIC.fullmatch(operation) or operation.split(".", 1)[0] in DIRECTIVES:
             continue
         payload = bytes.fromhex("".join(words))
-        if rom is not None and rom[address : address + len(payload)] != payload:
+        if rom is not None and rom[address - address_base : address - address_base + len(payload)] != payload:
             raise ValueError(f"reference listing disagrees with ROM at {address:#x}")
         previous = found.get(address)
         if previous is not None and previous != payload:
@@ -333,9 +334,32 @@ def instruction_comparison(reference: Path, generated: Path) -> dict[str, object
     return report
 
 
+def current_z80_facts(analysis: Path) -> list[Path]:
+    manifest = analysis / "analysis.json"
+    if not manifest.is_file():
+        return sorted((analysis / "z80").glob("program*/instructions.json"))
+    programs = json.loads(manifest.read_text(encoding="utf-8"))["programs"]
+    return [analysis / p["instructions"] for p in programs if p.get("address_space") == "z80"]
+
+
+def current_z80_sources(generated: Path) -> list[Path]:
+    project = generated.parent / "retrolarium-project.json"
+    if not project.is_file():
+        return sorted((generated / "src/sound/z80").glob("program*.asm"))
+    manifest = json.loads(project.read_text(encoding="utf-8"))
+    builds = manifest["operations"]["build"].get("z80_prebuild", [])
+    if builds:
+        return [generated / item["source"] for item in builds]
+    evidence = generated.parent / "analysis/cross-cpu-evidence.json"
+    if evidence.is_file():
+        edges = json.loads(evidence.read_text(encoding="utf-8"))["edges"]
+        return [generated / f"src/sound/z80/program{i:02d}.asm" for i in range(len(edges))]
+    return []
+
+
 def z80_source_comparison(reference: Path, generated: Path) -> dict[str, object] | None:
     original_files = sorted((reference / "src" / "sound" / "z80" / "driver").glob("*.asm"))
-    generated_files = sorted((generated / "src" / "sound" / "z80").glob("program*.asm"))
+    generated_files = current_z80_sources(generated)
     if not original_files and not generated_files:
         return None
     reference_text = "\n".join(path.read_text(encoding="utf-8") for path in original_files)
@@ -406,7 +430,7 @@ def compare_z80_program(
 def z80_instruction_comparison(reference: Path, generated: Path, output: Path) -> dict[str, object] | None:
     listing = output / "reference" / "z80_driver.lst"
     facts_root = generated.parent / "analysis" / "z80"
-    fact_paths = sorted(facts_root.glob("program*/instructions.json"))
+    fact_paths = current_z80_facts(generated.parent / "analysis")
     if not listing.is_file() or not fact_paths:
         return None
     # Program bytes, not one reference part, verify the listing below.
@@ -422,17 +446,33 @@ def z80_instruction_comparison(reference: Path, generated: Path, output: Path) -
     disagreements = 0
     for facts_path in fact_paths:
         name = facts_path.parent.name
-        driver = generated / "build" / f"z80-{name}.bin"
+        driver = facts_path.parent / "analysis-input.bin"
+        if not driver.is_file() and not (generated.parent / "analysis/analysis.json").is_file():
+            driver = generated / "build" / f"z80-{name}.bin"
         if not driver.is_file():
             raise ValueError(f"generated Z80 program is missing: {driver}")
         payload = driver.read_bytes()
         base, analyzed = z80_program_facts(facts_path)
         if base is None:
             base = 0
-        source_listing = generated / "build" / f"z80-{name}.lst"
         emitted = None
-        if source_listing.is_file():
-            emitted, _ = read_listing(source_listing, payload, source_column=24, hex_width=2, listed_bytes=None)
+        if (generated.parent / "retrolarium-project.json").is_file():
+            listings = [generated / "build" / f"z80-{path.stem}.lst" for path in current_z80_sources(generated)]
+        else:
+            listings = sorted((generated / "build").glob("z80-program*.lst"))
+        for source_listing in listings:
+            if not source_listing.is_file():
+                continue
+            listed, _ = read_listing(source_listing, None, source_column=24, hex_width=2, listed_bytes=None)
+            matching = {
+                address - base: data
+                for address, data in listed.items()
+                if base <= address and payload[address - base : address - base + len(data)] == data
+            }
+            if matching:
+                if emitted is None:
+                    emitted = {}
+                emitted.update(matching)
         result = compare_z80_program(known, base, payload, analyzed, emitted)
         matched |= result.pop("_matches")
         owned |= result.pop("_owned")

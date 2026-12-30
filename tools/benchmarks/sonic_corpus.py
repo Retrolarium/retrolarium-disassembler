@@ -13,7 +13,7 @@ import re
 import sys
 
 from tools.reports.flicky_html_diff import write_html
-from tools.benchmarks.source import LISTING_LINE, instruction_quality, read_listing, same_instruction
+from tools.benchmarks.source import current_z80_facts, LISTING_LINE, instruction_quality, read_listing, same_instruction
 
 
 M68K = set(
@@ -372,8 +372,7 @@ def benchmark(
             result["decoder_passes"] = len(passes["passes"])
             result["decoder_converged"] = passes["converged"]
             z80_facts = [
-                json.loads(path.read_text(encoding="utf-8"))
-                for path in (project / "analysis/z80").glob("*/instructions.json")
+                json.loads(path.read_text(encoding="utf-8")) for path in current_z80_facts(project / "analysis")
             ]
             result["z80_payloads"] = len(z80_facts)
             result["z80_programs"] = sum(bool(program["instructions"]) for program in z80_facts)

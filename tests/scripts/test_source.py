@@ -181,6 +181,14 @@ class SourceBenchmarkTests(unittest.TestCase):
                 (generated / "build" / f"z80-{name}.bin").write_bytes(payload)
                 facts_root = generated.parent / "analysis" / "z80" / name
                 facts_root.mkdir(parents=True)
+                (facts_root / "analysis-input.bin").write_bytes(payload)
+                (generated / "build" / f"z80-{name}.lst").write_text(
+                    "\n".join(
+                        listing_line(base + offset, raw, "ret" if raw == "C9" else "nop", 24) for offset, raw in facts
+                    )
+                    + "\n",
+                    encoding="utf-8",
+                )
                 (facts_root / "instructions.json").write_text(
                     json.dumps(
                         {
