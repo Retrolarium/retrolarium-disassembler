@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Keep fixture source line endings stable, document upstream fetching, and clean
+  read-only clone objects on Windows without hiding the original error.
+
 - Prune impossible SNES carry branches and keep undocumented Z80 shifts as
   literal bytes for the pinned assembler.
 

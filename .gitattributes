@@ -1,2 +1,9 @@
 # Fixture patches apply to upstream sources byte for byte.
 fixtures/patches/**/*.patch -whitespace
+
+# Generated provenance hashes must survive a Windows checkout unchanged.
+fixtures/synthetic/** text=auto eol=lf
+fixtures/docker/** text=auto eol=lf
+fixtures/scripts/** text=auto eol=lf
+tools/references/gnu/** text=auto eol=lf
+fixtures/patches/**/*.patch text eol=lf

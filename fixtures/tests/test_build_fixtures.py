@@ -3,6 +3,10 @@ from __future__ import annotations
 import importlib.util
 from pathlib import Path
 import tempfile
+import os
+import stat
+import subprocess
+from unittest import mock
 import unittest
 
 
@@ -20,6 +24,34 @@ UCON64_SPEC.loader.exec_module(ucon64_compat)
 
 
 class FixtureBuildTests(unittest.TestCase):
+    @unittest.skipUnless(os.name == "nt", "Windows Git object attributes")
+    def test_failed_clone_removes_readonly_objects_and_can_retry(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            repository = {"id": "probe", "path": "sources/probe", "url": "local", "commit": "abc"}
+            failure = subprocess.CalledProcessError(1, ["git", "submodule", "update"])
+
+            def run(command, **kwargs):
+                if command[1] == "clone":
+                    staging = Path(command[-1])
+                    staging.mkdir(parents=True)
+                    obj = staging / "object"
+                    obj.write_bytes(b"synthetic object")
+                    obj.chmod(stat.S_IREAD)
+                elif command[1:3] == ["submodule", "update"]:
+                    raise failure
+
+            with (
+                mock.patch.object(build_fixtures, "FIXTURES_ROOT", root),
+                mock.patch.object(build_fixtures, "run", side_effect=run),
+                mock.patch.object(build_fixtures, "verify_submodules"),
+            ):
+                for _ in range(2):
+                    with self.assertRaises(subprocess.CalledProcessError) as caught:
+                        build_fixtures.fetch_repository(repository)
+                    self.assertIs(caught.exception, failure)
+                    self.assertFalse((root / ".cache/clones/probe").exists())
+
     def test_config_contains_unique_projects(self) -> None:
         config = build_fixtures.load_config()
         projects = build_fixtures.project_map(config)

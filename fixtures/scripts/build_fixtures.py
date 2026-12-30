@@ -10,6 +10,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -196,6 +197,21 @@ def verify_submodules(repository: dict[str, Any], source: Path) -> None:
             )
 
 
+def remove_clone(staging: Path) -> None:
+    clones = (FIXTURES_ROOT / ".cache/clones").resolve()
+    resolved = staging.resolve()
+    if staging.is_symlink() or resolved == clones or clones not in resolved.parents:
+        raise FixtureError(f"refusing to remove a path outside the clone staging area: {staging}")
+
+    def writable_retry(function, path, error):
+        if not isinstance(error[1], PermissionError) or os.stat(path).st_mode & stat.S_IWRITE:
+            raise error[1]
+        os.chmod(path, os.stat(path).st_mode | stat.S_IWRITE)
+        function(path)
+
+    shutil.rmtree(staging, onerror=writable_retry)
+
+
 def fetch_repository(repository: dict[str, Any]) -> None:
     destination = within(FIXTURES_ROOT, repository["path"])
     if destination.exists():
@@ -213,7 +229,7 @@ def fetch_repository(repository: dict[str, Any]) -> None:
 
     staging = within(FIXTURES_ROOT, f".cache/clones/{repository['id']}")
     if staging.exists():
-        shutil.rmtree(staging)
+        remove_clone(staging)
     staging.parent.mkdir(parents=True, exist_ok=True)
     destination.parent.mkdir(parents=True, exist_ok=True)
     try:
@@ -228,7 +244,13 @@ def fetch_repository(repository: dict[str, Any]) -> None:
         os.replace(staging, destination)
     finally:
         if staging.exists():
-            shutil.rmtree(staging)
+            original = sys.exc_info()[1]
+            try:
+                remove_clone(staging)
+            except (OSError, FixtureError) as cleanup:
+                if original is None:
+                    raise
+                original.add_note(f"clone cleanup also failed: {cleanup}")
     print(f"OK {repository['id']}: fetched {repository['commit'][:12]}", flush=True)
 
 

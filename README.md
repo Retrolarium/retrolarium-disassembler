@@ -124,6 +124,7 @@ an open fixture first and therefore needs Docker; analysis of your own ROM does
 not require Docker.
 
 ```powershell
+python fixtures/scripts/build_fixtures.py fetch
 python fixtures/scripts/build_fixtures.py toolchain nes
 python fixtures/scripts/build_fixtures.py build `
   nes.honkeypong nes.rhde nes.cnrom_probe nes.gnrom_probe
@@ -160,6 +161,7 @@ that send nothing for 60 seconds fail with the URL they were fetching.
 ### Mega Drive / Genesis
 
 ```powershell
+python fixtures/scripts/build_fixtures.py fetch
 python fixtures/scripts/build_fixtures.py toolchain megadrive
 python fixtures/scripts/build_fixtures.py build `
   megadrive.dualcpu_probe megadrive.5stars megadrive.dragons_castle `
@@ -403,6 +405,7 @@ group links to the matching row in the HTML report.
 ### SNES / Super Famicom foundation
 
 ```powershell
+python fixtures/scripts/build_fixtures.py fetch
 python fixtures/scripts/build_fixtures.py toolchain snes
 python fixtures/scripts/build_fixtures.py build `
   snes.lorom_probe snes.hirom_probe
