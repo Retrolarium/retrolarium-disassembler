@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Require uninterrupted 68000 setup and loop instructions before reporting a
+  proven byte copy into Z80 RAM.
+
 - Select built-assembler and real Ghidra integrations separately from
   self-contained Python tests.
 

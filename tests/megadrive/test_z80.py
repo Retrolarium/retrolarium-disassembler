@@ -131,12 +131,12 @@ class MegaDriveZ80Tests(unittest.TestCase):
         # Compiled C: n = end - src; while (n--) *dst++ = *src++;
         image = parse_megadrive(cartridge())
         sequence = (
-            fact(0x200, "LEA", "(0x280).l|A0"),
-            fact(0x206, "LEA", "(0x2c0).l|A1"),
+            replace(fact(0x200, "LEA", "(0x280).l|A0"), length=6),
+            replace(fact(0x206, "LEA", "(0x2c0).l|A1"), length=6),
             fact(0x20C, "MOVE.L", "A1|D0"),
             fact(0x20E, "SUB.L", "A0|D0"),
             fact(0x210, "SUBQ.W", "0x1|D0w"),
-            fact(0x212, "LEA", "(0xa00000).l|A1"),
+            replace(fact(0x212, "LEA", "(0xa00000).l|A1"), length=6),
             fact(0x218, "MOVE.B", "(A0)+|(A1)+"),
             fact(0x21A, "DBF", "D0w|0x00000218", flows=(0x218,)),
         )
@@ -144,8 +144,8 @@ class MegaDriveZ80Tests(unittest.TestCase):
         self.assertEqual((0x280, 0x2BF, 0, 0x40), (copy.source_start, copy.source_end, copy.target_start, copy.size))
         # Repointing A0 after the subtraction leaves the old count in D0.
         changed = sequence[:5] + (
-            fact(0x212, "LEA", "(0x2a0).l|A0"),
-            fact(0x218, "LEA", "(0xa00000).l|A1"),
+            replace(fact(0x212, "LEA", "(0x2a0).l|A0"), length=6),
+            replace(fact(0x218, "LEA", "(0xa00000).l|A1"), length=6),
             fact(0x21E, "MOVE.B", "(A0)+|(A1)+"),
             fact(0x220, "DBF", "D0w|0x0000021e", flows=(0x21E,)),
         )
@@ -159,11 +159,11 @@ class MegaDriveZ80Tests(unittest.TestCase):
         # $400, which the LEA does not prove.
         image = parse_megadrive(cartridge())
         sequence = (
-            fact(0x200, "LEA", "(0x300).l|A0"),
-            fact(0x206, "LEA", "(0x400).l|A2"),
+            replace(fact(0x200, "LEA", "(0x300).l|A0"), length=6),
+            replace(fact(0x206, "LEA", "(0x400).l|A2"), length=6),
             fact(0x20C, "MOVEA.L", "A2|A0"),
-            fact(0x20E, "LEA", "(0xa00000).l|A1"),
-            fact(0x214, "MOVE.W", "#0x1f|D0w"),
+            replace(fact(0x20E, "LEA", "(0xa00000).l|A1"), length=6),
+            replace(fact(0x214, "MOVE.W", "#0x1f|D0w"), length=4),
             fact(0x218, "MOVE.B", "(A0)+|(A1)+"),
             fact(0x21A, "DBF", "D0w|0x00000218", flows=(0x218,)),
         )
@@ -255,10 +255,10 @@ class MegaDriveZ80Tests(unittest.TestCase):
     def test_dbf_counter_skips_intervening_hardware_register_write(self) -> None:
         image = parse_megadrive(cartridge())
         sequence = (
-            fact(0x206, "LEA", "(0x40,PC)|A0", references=(InstructionReference(0x258, "DATA", 0),)),
-            fact(0x20A, "LEA", "(0xa00000).l|A1"),
-            fact(0x210, "MOVE.W", "#0xa|D0w"),
-            fact(0x214, "MOVE.W", "#0x100|(0xa11100).l"),
+            replace(fact(0x206, "LEA", "(0x40,PC)|A0", references=(InstructionReference(0x258, "DATA", 0),)), length=4),
+            replace(fact(0x20A, "LEA", "(0xa00000).l|A1"), length=6),
+            replace(fact(0x210, "MOVE.W", "#0xa|D0w"), length=4),
+            replace(fact(0x214, "MOVE.W", "#0x100|(0xa11100).l"), length=8),
             fact(0x21C, "MOVE.B", "(A0)+|(A1)+"),
             fact(0x21E, "DBF", "D0w|0x0000021c", flows=(0x21C,)),
         )
@@ -282,14 +282,17 @@ class MegaDriveZ80Tests(unittest.TestCase):
     def test_recovers_a_proven_postincrement_dbf_copy(self) -> None:
         image = parse_megadrive(cartridge())
         sequence = (
-            fact(
-                0x206,
-                "LEA",
-                "(0x40,PC)|A0",
-                references=(InstructionReference(0x258, "DATA", 0),),
+            replace(
+                fact(
+                    0x206,
+                    "LEA",
+                    "(0x40,PC)|A0",
+                    references=(InstructionReference(0x258, "DATA", 0),),
+                ),
+                length=4,
             ),
-            fact(0x20A, "LEA", "(0xa00000).l|A1"),
-            fact(0x210, "MOVE.W", "#0xa|D0w"),
+            replace(fact(0x20A, "LEA", "(0xa00000).l|A1"), length=6),
+            replace(fact(0x210, "MOVE.W", "#0xa|D0w"), length=4),
             fact(0x214, "MOVE.B", "(A0)+|(A1)+"),
             fact(0x216, "DBF", "D0w|0x00000214", flows=(0x214,)),
         )
@@ -303,21 +306,31 @@ class MegaDriveZ80Tests(unittest.TestCase):
 
         changed = (*sequence[:-1], fact(0x216, "ADDQ.L", "#1|A0"), fact(0x218, "DBF", "D0w|0x00000214", flows=(0x214,)))
         self.assertFalse(detect_z80_copies(image, {item.physical_offset: item for item in changed}))
-        cleared = (*sequence, fact(0x212, "CLR.W", "D0w"))
+        for broken in (
+            (*sequence[:-1], replace(sequence[-1], cpu_address=0x218, physical_offset=0x218)),
+            (replace(sequence[0], length=2), *sequence[1:]),
+            (replace(sequence[0], flows=(0x280,)), *sequence[1:]),
+            (*sequence[:2], replace(sequence[2], flow_type="TERMINATOR"), *sequence[3:]),
+        ):
+            self.assertFalse(detect_z80_copies(image, {item.physical_offset: item for item in broken}))
+        cleared = (*sequence[:2], fact(0x210, "NOP", ""), fact(0x212, "CLR.W", "D0w"), *sequence[3:])
         (short,) = detect_z80_copies(image, {item.physical_offset: item for item in cleared})
         self.assertEqual(short.size, 1)
 
     def test_rejects_copy_without_loop_or_outside_z80_ram(self) -> None:
         image = parse_megadrive(cartridge())
         sequence = (
-            fact(
-                0x206,
-                "LEA",
-                "(0x40,PC)|A0",
-                references=(InstructionReference(0x258, "DATA", 0),),
+            replace(
+                fact(
+                    0x206,
+                    "LEA",
+                    "(0x40,PC)|A0",
+                    references=(InstructionReference(0x258, "DATA", 0),),
+                ),
+                length=4,
             ),
-            fact(0x20A, "LEA", "(0xff0000).l|A1"),
-            fact(0x210, "MOVE.W", "#0xa|D0w"),
+            replace(fact(0x20A, "LEA", "(0xff0000).l|A1"), length=6),
+            replace(fact(0x210, "MOVE.W", "#0xa|D0w"), length=4),
             fact(0x214, "MOVE.B", "(A0)+|(A1)+"),
         )
 

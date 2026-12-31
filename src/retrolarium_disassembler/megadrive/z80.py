@@ -253,6 +253,14 @@ def _detect_subroutine_copies(
     return copies
 
 
+def _falls_through(current: InstructionFact, following: InstructionFact) -> bool:
+    return (
+        current.cpu_address + current.length == following.cpu_address
+        and current.flow_type.upper() == "FALL_THROUGH"
+        and all(target == following.cpu_address for target in current.flows)
+    )
+
+
 def _end_minus_source_count(
     image: MegaDriveImage,
     ordered: list[InstructionFact],
@@ -283,7 +291,13 @@ def _end_minus_source_count(
     if move.mnemonic.upper() != "MOVE.L" or move_match is None:
         return None
     end_register = move_match.group(1).upper()
+    if not _falls_through(move, sub) or not _falls_through(sub, subq):
+        return None
+    following = move
     for previous in reversed(ordered[max(0, index - 8) : index - 2]):
+        if not _falls_through(previous, following):
+            return None
+        following = previous
         if _may_change_register(previous, end_register):
             if previous.mnemonic != "LEA":
                 return None
@@ -311,7 +325,11 @@ def detect_z80_copies(image: MegaDriveImage, facts: dict[int, InstructionFact]) 
             continue
 
         loop = None
+        previous = copy
         for following in ordered[index + 1 : index + 4]:
+            if not _falls_through(previous, following):
+                break
+            previous = following
             operands = following.operands.split("|")
             if (
                 following.mnemonic == "DBF"
@@ -334,7 +352,11 @@ def detect_z80_copies(image: MegaDriveImage, facts: dict[int, InstructionFact]) 
         # The nearest change of each address register must be its LEA: a
         # later MOVEA, an (An)+ or a call in between leaves another address.
         source_open = target_open = True
+        following = copy
         for previous in reversed(ordered[max(0, index - 10) : index]):
+            if not _falls_through(previous, following):
+                break
+            following = previous
             destination = _destination_register(previous)
             if source_open and _may_change_register(previous, source_register):
                 source_open = False
