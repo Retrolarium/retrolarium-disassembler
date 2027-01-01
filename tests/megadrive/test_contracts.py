@@ -376,7 +376,28 @@ class MegaDriveDisassemblyMetadataTests(unittest.TestCase):
             target_start=0,
             target_end=5,
             size=6,
+            source_cpu_id="m68k",
+            source_space="m68k",
+            target_cpu_id="z80",
+            target_space="z80",
+            schema_id="fixture",
+            evidence_addresses=(0x200,),
+            confidence="proven-static-copy",
             payload_sha256=digest(bytes(6)),
+        )
+        cached = json.loads((analysis / "analysis.json").read_text(encoding="utf-8"))
+        cached["programs"].append(
+            {
+                "cpu_id": "z80.00",
+                "address_space": "z80",
+                "derived_from": ["copy.00"],
+                "analysis_input_sha256": copy.payload_sha256,
+            }
+        )
+        (analysis / "analysis.json").write_text(json.dumps(cached), encoding="utf-8")
+        (analysis / "cross-cpu-evidence.json").write_text(
+            json.dumps({"edges": [pipeline._edge_record(copy, "fragment.bin", target_cpu_id="z80.00")]}),
+            encoding="utf-8",
         )
         emitted = SimpleNamespace(
             source_units=("src/main.s",),

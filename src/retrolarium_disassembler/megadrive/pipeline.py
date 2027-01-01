@@ -5,6 +5,7 @@ from __future__ import annotations
 from retrolarium_disassembler import AnalysisError
 
 import json
+import hashlib
 from collections.abc import Mapping, Sequence
 from dataclasses import asdict
 from pathlib import Path
@@ -1294,6 +1295,37 @@ def _trusted_emit_facts(
     return retained
 
 
+def _validate_z80_cache(image, copies, analysis, evidence):
+    """Emission must use the same logical images that the decoder analysed."""
+    groups = group_z80_copies(copies)
+    expected_edges = []
+    expected_programs = []
+    for index, logical in enumerate(groups):
+        cpu = f"z80.{index:02d}"
+        expected_programs.append(
+            (cpu, tuple(copy.edge_id for copy in logical.fragments), hashlib.sha256(logical.payload(image)).hexdigest())
+        )
+        expected_edges.extend(_edge_record(copy, "", target_cpu_id=cpu) for copy in logical.fragments)
+    fields = ("id", "source", "target", "size", "payload_sha256")
+
+    def edges(records):
+        if not isinstance(records, list) or not all(isinstance(item, dict) for item in records):
+            raise MegaDriveEmitError("Incomplete cached Z80 evidence. Run analysis again.")
+        return sorted((json.dumps({key: item.get(key) for key in fields}, sort_keys=True) for item in records))
+
+    actual_programs = []
+    for program in analysis["programs"]:
+        if program.get("address_space") == "z80" or str(program.get("cpu_id", "")).startswith("z80"):
+            derived = program.get("derived_from")
+            if isinstance(derived, str):
+                derived = [derived]
+            if not isinstance(derived, list) or not all(isinstance(item, str) for item in derived):
+                raise MegaDriveEmitError("Incomplete cached Z80 derivation. Run analysis again.")
+            actual_programs.append((program["cpu_id"], tuple(derived), program.get("analysis_input_sha256")))
+    if edges(evidence.get("edges")) != edges(expected_edges) or sorted(actual_programs) != sorted(expected_programs):
+        raise MegaDriveEmitError("Z80 copy analysis changed. Run analysis again before emitting sources.")
+
+
 def emit_analyzed_megadrive(
     rom: Path,
     output: Path,
@@ -1359,6 +1391,13 @@ def emit_analyzed_megadrive(
     )
     pointers = detect_pointer_candidates(image, m68k_facts)
     copies = detect_z80_copies(image, m68k_facts)
+    try:
+        evidence = json.loads((analysis_root / "cross-cpu-evidence.json").read_text(encoding="utf-8"))
+        if not isinstance(evidence, dict):
+            raise ValueError("Expected an object")
+    except (OSError, ValueError) as error:
+        raise MegaDriveEmitError("Cannot read cached Z80 evidence. Run analysis again.") from error
+    _validate_z80_cache(image, copies, analysis, evidence)
     z80_programs = []
     symbol_programs = []
     z80_dispatch_tables = []

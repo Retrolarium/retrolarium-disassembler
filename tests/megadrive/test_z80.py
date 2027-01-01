@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import sys
+import hashlib
 from dataclasses import replace
 from pathlib import Path
 import tempfile
@@ -283,6 +284,52 @@ class MegaDriveZ80Tests(unittest.TestCase):
         )
         for sequence in (clobbered, overflow):
             self.assertEqual((), detect_z80_copies(image, {item.physical_offset: item for item in sequence}))
+
+    def test_cached_z80_groups_match_the_current_derivation(self):
+        from retrolarium_disassembler.megadrive.pipeline import _validate_z80_cache, _edge_record
+
+        image = parse_megadrive(cartridge())
+        copy = CrossCpuCopy(
+            "edge",
+            "test",
+            "m68k",
+            "m68k",
+            0x280,
+            0x283,
+            "z80",
+            "z80",
+            0,
+            3,
+            4,
+            hashlib.sha256(image.data[0x280:0x284]).hexdigest(),
+            (),
+            "proven-static-copy",
+        )
+        analysis = {
+            "programs": [
+                {
+                    "cpu_id": "z80.00",
+                    "address_space": "z80",
+                    "derived_from": ["edge"],
+                    "analysis_input_sha256": copy.payload_sha256,
+                }
+            ]
+        }
+        evidence = {"edges": [_edge_record(copy, "payload.bin", target_cpu_id="z80.00")]}
+        _validate_z80_cache(image, (copy,), analysis, evidence)
+        _validate_z80_cache(image, (), {"programs": []}, {"edges": []})
+
+    def test_changed_z80_derivation_requests_new_analysis(self):
+        from retrolarium_disassembler.megadrive.pipeline import _validate_z80_cache, MegaDriveEmitError
+
+        image = parse_megadrive(cartridge())
+        analysis = {
+            "programs": [
+                {"cpu_id": "z80.00", "address_space": "z80", "derived_from": ["old"], "analysis_input_sha256": "0" * 64}
+            ]
+        }
+        with self.assertRaisesRegex(MegaDriveEmitError, "Run analysis again"):
+            _validate_z80_cache(image, (), analysis, {"edges": []})
 
     def test_scc_writes_end_the_previous_counter_definition(self) -> None:
         image = parse_megadrive(cartridge())

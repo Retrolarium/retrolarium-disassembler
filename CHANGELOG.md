@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Require cached Z80 programs and copy evidence to match the current derivation
+  before regenerating sources.
+
 - Treat Scc byte writes as register changes when establishing Z80 copy lengths.
 
 - Align package dependencies with the coordinated Core revision and the Kit
