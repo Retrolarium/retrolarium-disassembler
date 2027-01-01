@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Treat Scc byte writes as register changes when establishing Z80 copy lengths.
+
 - Align package dependencies with the coordinated Core revision and the Kit
   dependency correction.
 

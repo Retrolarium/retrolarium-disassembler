@@ -284,6 +284,39 @@ class MegaDriveZ80Tests(unittest.TestCase):
         for sequence in (clobbered, overflow):
             self.assertEqual((), detect_z80_copies(image, {item.physical_offset: item for item in sequence}))
 
+    def test_scc_writes_end_the_previous_counter_definition(self) -> None:
+        image = parse_megadrive(cartridge())
+        for opcode in (
+            "ST",
+            "SF",
+            "SHI",
+            "SLS",
+            "SCC",
+            "SCS",
+            "SNE",
+            "SEQ",
+            "SVC",
+            "SVS",
+            "SPL",
+            "SMI",
+            "SGE",
+            "SLT",
+            "SGT",
+            "SLE",
+        ):
+            sequence = (
+                replace(
+                    fact(0x206, "LEA", "(0x40,PC)|A0", references=(InstructionReference(0x258, "DATA", 0),)), length=4
+                ),
+                replace(fact(0x20A, "LEA", "(0xa00000).l|A1"), length=6),
+                replace(fact(0x210, "MOVE.W", "#0xa|D0w"), length=4),
+                fact(0x214, opcode, "D0b"),
+                fact(0x216, "MOVE.B", "(A0)+|(A1)+"),
+                fact(0x218, "DBF", "D0w|0x00000216", flows=(0x216,)),
+            )
+            with self.subTest(opcode=opcode):
+                self.assertEqual((), detect_z80_copies(image, {item.physical_offset: item for item in sequence}))
+
     def test_dbf_counter_skips_intervening_hardware_register_write(self) -> None:
         image = parse_megadrive(cartridge())
         sequence = (
