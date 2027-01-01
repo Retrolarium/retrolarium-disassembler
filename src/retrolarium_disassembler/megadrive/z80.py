@@ -202,6 +202,9 @@ def _detect_subroutine_copies(
         if count is None or destination is None or source is None:
             continue
         start = min(f.cpu_address for f in (count, destination, source))
+        setup = [ins for ins in prior if ins.cpu_address >= start]
+        if not all(_falls_through(ins, following) for ins, following in zip(setup, [*setup[1:], call])):
+            continue
         if any(start < t <= call.cpu_address for t in targets):
             continue
         if source.mnemonic != "LEA":

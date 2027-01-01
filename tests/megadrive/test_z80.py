@@ -173,10 +173,14 @@ class MegaDriveZ80Tests(unittest.TestCase):
         image = parse_megadrive(cartridge())
         sequence = (
             *COPY_ROUTINE,
-            fact(0x240, "MOVE.W", "#0x3f|D0w"),
+            replace(fact(0x240, "MOVE.W", "#0x3f|D0w"), length=4, raw=bytes(4)),
             fact(0x244, "MOVEQ", "0x0|D1"),
-            fact(0x246, "LEA", "(0x38,PC)|A0", references=(InstructionReference(0x280, "DATA", 0),)),
-            fact(0x24A, "BSR.W", "0x00000200", flows=(0x200,)),
+            replace(
+                fact(0x246, "LEA", "(0x38,PC)|A0", references=(InstructionReference(0x280, "DATA", 0),)),
+                length=4,
+                raw=bytes(4),
+            ),
+            replace(fact(0x24A, "BSR.W", "0x00000200", flows=(0x200,)), length=4, raw=bytes(4)),
         )
         (copy,) = detect_z80_copies(image, {item.physical_offset: item for item in sequence})
 
@@ -184,13 +188,25 @@ class MegaDriveZ80Tests(unittest.TestCase):
         self.assertEqual((0, 63), (copy.target_start, copy.target_end))
         self.assertEqual("megadrive.m68k-z80.subroutine-copy", copy.schema_id)
 
+        # No fact, or a terminal instruction, between the LEA and BSR.
+        call = replace(sequence[-1], cpu_address=0x24C, physical_offset=0x24C)
+        terminal = replace(fact(0x24A, "RTS", ""), flow_type="TERMINATOR")
+        for between in ((), (terminal,), (fact(0x24A, "NOP", ""),)):
+            instructions = (*sequence[:-1], *between, call)
+            found = detect_z80_copies(image, {ins.physical_offset: ins for ins in instructions})
+            self.assertEqual(len(found), int(bool(between and between[0].mnemonic == "NOP")))
+
     def test_subroutine_does_not_assume_the_callers_count_after_arithmetic(self):
         image = parse_megadrive(cartridge())
         caller = (
-            fact(0x240, "MOVE.W", "#0x40|D0w"),
+            replace(fact(0x240, "MOVE.W", "#0x40|D0w"), length=4, raw=bytes(4)),
             fact(0x244, "MOVEQ", "0x0|D1"),
-            fact(0x246, "LEA", "(0x38,PC)|A0", references=(InstructionReference(0x280, "DATA", 0),)),
-            fact(0x24A, "BSR.W", "0x00000200", flows=(0x200,)),
+            replace(
+                fact(0x246, "LEA", "(0x38,PC)|A0", references=(InstructionReference(0x280, "DATA", 0),)),
+                length=4,
+                raw=bytes(4),
+            ),
+            replace(fact(0x24A, "BSR.W", "0x00000200", flows=(0x200,)), length=4, raw=bytes(4)),
         )
         shifted = [
             replace(ins, cpu_address=ins.cpu_address + 2, physical_offset=ins.physical_offset + 2)
@@ -205,10 +221,14 @@ class MegaDriveZ80Tests(unittest.TestCase):
         image = parse_megadrive(cartridge())
         sequence = (
             *COPY_ROUTINE,
-            fact(0x240, "LEA", "(0x38,PC)|A0", references=(InstructionReference(0x280, "DATA", 0),)),
-            fact(0x244, "MOVE.W", "#0x3f|D0w"),
-            fact(0x248, "MOVE.W", "#0x1000|D1w"),
-            fact(0x24C, "BSR.W", "0x00000200", flows=(0x200,)),
+            replace(
+                fact(0x240, "LEA", "(0x38,PC)|A0", references=(InstructionReference(0x280, "DATA", 0),)),
+                length=4,
+                raw=bytes(4),
+            ),
+            replace(fact(0x244, "MOVE.W", "#0x3f|D0w"), length=4, raw=bytes(4)),
+            replace(fact(0x248, "MOVE.W", "#0x1000|D1w"), length=4, raw=bytes(4)),
+            replace(fact(0x24C, "BSR.W", "0x00000200", flows=(0x200,)), length=4, raw=bytes(4)),
         )
         (copy,) = detect_z80_copies(image, {item.physical_offset: item for item in sequence})
 
@@ -222,10 +242,14 @@ class MegaDriveZ80Tests(unittest.TestCase):
         for pc, count in ((0x240, 0x3F), (0x250, 0x3E)):
             sequence.extend(
                 [
-                    fact(pc, "LEA", "(0x280).l|A0", references=(InstructionReference(0x280, "DATA", 0),)),
-                    fact(pc + 4, "MOVE.W", f"#{count:#x}|D0w"),
-                    fact(pc + 8, "MOVE.W", "#0x1000|D1w"),
-                    fact(pc + 12, "BSR.W", "0x00000200", flows=(0x200,)),
+                    replace(
+                        fact(pc, "LEA", "(0x280).w|A0", references=(InstructionReference(0x280, "DATA", 0),)),
+                        length=4,
+                        raw=bytes(4),
+                    ),
+                    replace(fact(pc + 4, "MOVE.W", f"#{count:#x}|D0w"), length=4, raw=bytes(4)),
+                    replace(fact(pc + 8, "MOVE.W", "#0x1000|D1w"), length=4, raw=bytes(4)),
+                    replace(fact(pc + 12, "BSR.W", "0x00000200", flows=(0x200,)), length=4, raw=bytes(4)),
                 ]
             )
         copies = detect_z80_copies(image, {item.physical_offset: item for item in sequence})
@@ -236,18 +260,26 @@ class MegaDriveZ80Tests(unittest.TestCase):
         image = parse_megadrive(cartridge())
         clobbered = (
             *COPY_ROUTINE,
-            fact(0x240, "MOVE.W", "#0x3f|D0w"),
+            replace(fact(0x240, "MOVE.W", "#0x3f|D0w"), length=4, raw=bytes(4)),
             fact(0x244, "MOVEQ", "0x0|D1"),
-            fact(0x246, "LEA", "(0x38,PC)|A0", references=(InstructionReference(0x280, "DATA", 0),)),
+            replace(
+                fact(0x246, "LEA", "(0x38,PC)|A0", references=(InstructionReference(0x280, "DATA", 0),)),
+                length=4,
+                raw=bytes(4),
+            ),
             fact(0x24A, "MOVE.W", "D2w|D0w"),
-            fact(0x24C, "BSR.W", "0x00000200", flows=(0x200,)),
+            replace(fact(0x24C, "BSR.W", "0x00000200", flows=(0x200,)), length=4, raw=bytes(4)),
         )
         overflow = (
             *COPY_ROUTINE,
-            fact(0x240, "MOVE.W", "#0x3f|D0w"),
-            fact(0x244, "MOVE.W", "#0x1fe0|D1w"),
-            fact(0x248, "LEA", "(0x38,PC)|A0", references=(InstructionReference(0x280, "DATA", 0),)),
-            fact(0x24C, "BSR.W", "0x00000200", flows=(0x200,)),
+            replace(fact(0x240, "MOVE.W", "#0x3f|D0w"), length=4, raw=bytes(4)),
+            replace(fact(0x244, "MOVE.W", "#0x1fe0|D1w"), length=4, raw=bytes(4)),
+            replace(
+                fact(0x248, "LEA", "(0x38,PC)|A0", references=(InstructionReference(0x280, "DATA", 0),)),
+                length=4,
+                raw=bytes(4),
+            ),
+            replace(fact(0x24C, "BSR.W", "0x00000200", flows=(0x200,)), length=4, raw=bytes(4)),
         )
         for sequence in (clobbered, overflow):
             self.assertEqual((), detect_z80_copies(image, {item.physical_offset: item for item in sequence}))
