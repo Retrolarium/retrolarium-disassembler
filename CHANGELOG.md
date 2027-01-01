@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Use the Kit revision with complete license metadata in its CRT test fixtures.
+
 - Require cached Z80 programs and copy evidence to match the current derivation
   before regenerating sources.
 
