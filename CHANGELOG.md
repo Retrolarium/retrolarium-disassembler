@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Align package dependencies with the coordinated Core revision and the Kit
+  dependency correction.
+
 - Require uninterrupted 68000 setup and loop instructions before reporting a
   proven byte copy into Z80 RAM, including calls to shared copy routines.
 
